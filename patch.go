@@ -69,9 +69,16 @@ func patchScalar(value any) (*api.Value, error) {
 		return &api.Value{Val: &api.Value_BoolVal{BoolVal: v}}, nil
 	case json.Number:
 		// JSON can spell a finite float as an integer outside the int64 range.
-		_, custom := value.(json.Marshaler)
-		if original := reflect.ValueOf(value); !custom && original.CanFloat() {
-			return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: original.Float()}}, nil
+		for original := reflect.ValueOf(value); original.IsValid(); original = original.Elem() {
+			if _, custom := original.Interface().(json.Marshaler); custom {
+				break
+			}
+			if original.CanFloat() {
+				return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: original.Float()}}, nil
+			}
+			if original.Kind() != reflect.Pointer && original.Kind() != reflect.Interface {
+				break
+			}
 		}
 		if strings.ContainsAny(v.String(), ".eE") {
 			f, err := v.Float64()

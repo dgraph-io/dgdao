@@ -58,6 +58,8 @@ func TestPatch(t *testing.T) {
 func TestPatchValidation(t *testing.T) {
 	// Any attempt to acquire a connection through this client panics.
 	client := struct{ dgdao.Client }{}
+	var cycle any
+	cycle = &cycle
 	for name, patch := range map[string]*dgdao.Patch{
 		"zero value":        (&dgdao.Patch{}).Set("name", "X").DeletePredicate("role").DeleteEdge("friends", "0x2"),
 		"missing uid":       dgdao.NewPatch("").Set("name", "X"),
@@ -71,6 +73,8 @@ func TestPatchValidation(t *testing.T) {
 		"zero target":       dgdao.NewPatch("0x1").DeleteEdge("friends", "0x0"),
 		"nested write":      dgdao.NewPatch("0x1").Set("friends", &Person{Name: "X"}),
 		"null":              dgdao.NewPatch("0x1").Set("name", nil),
+		"pointer cycle":     dgdao.NewPatch("0x1").Set("score", cycle),
+		"nil float pointer": dgdao.NewPatch("0x1").Set("score", (*float64)(nil)),
 		"integer overflow":  dgdao.NewPatch("0x1").Set("number", uint64(1)<<63),
 		"unencodable":       dgdao.NewPatch("0x1").Set("name", make(chan int)),
 		"namespace":         dgdao.NewPatch("0x1").DeletePredicate("namespace"),
@@ -114,6 +118,12 @@ func (encodedScore) MarshalJSON() ([]byte, error) {
 	return []byte("7.5"), nil
 }
 
+type pointerScore float64
+
+func (*pointerScore) MarshalJSON() ([]byte, error) {
+	return []byte("8.5"), nil
+}
+
 func TestPatchScalarValues(t *testing.T) {
 	type score float64
 	type score32 float32
@@ -151,4 +161,27 @@ func TestPatchScalarValues(t *testing.T) {
 	require.Equal(t, 7.5, got.Encoded)
 	require.True(t, got.Active)
 	require.Empty(t, got.Grade)
+
+	plain := 1e20
+	named := score(-1e20)
+	short := score32(1e20)
+	ptr := &named
+	var wrapped any = &ptr
+	custom := pointerScore(1e20)
+	customPtr := &custom
+	for _, tc := range []struct {
+		value any
+		want  float64
+	}{
+		{&customPtr, 8.5},
+		{&plain, plain},
+		{&wrapped, float64(named)},
+		{&short, float64(short)},
+	} {
+		require.NoError(t, dgdao.NewPatch(node.UID).Set("score", tc.value).Apply(ctx, client))
+		var updated record
+		require.NoError(t, client.Get(ctx, &updated, node.UID))
+		require.Equal(t, tc.want, updated.Score)
+		require.Equal(t, number, updated.Number)
+	}
 }
