@@ -44,6 +44,10 @@ func TestPatch(t *testing.T) {
 	require.Error(t, err)
 	require.JSONEq(t, before, read())
 
+	err = dgdao.NewPatch(e.UID).Set("student_id", "invalid").DeletePredicate("_STAR_ALL").Apply(ctx, client)
+	require.Error(t, err)
+	require.JSONEq(t, before, read())
+
 	err = dgdao.NewPatch(e.UID).Set("student_id", "updated").DeletePredicate("grade").
 		DeleteEdge("in_course", remove).DeleteEdge("in_course", other).Apply(ctx, client)
 	require.NoError(t, err)
@@ -60,6 +64,9 @@ func TestPatchValidation(t *testing.T) {
 		"blank node":        dgdao.NewPatch("_:node").DeletePredicate("name"),
 		"empty patch":       dgdao.NewPatch("0x1"),
 		"invalid predicate": dgdao.NewPatch("0x1").DeletePredicate("*"),
+		"wildcard delete":   dgdao.NewPatch("0x1").DeletePredicate("_STAR_ALL"),
+		"wildcard edge":     dgdao.NewPatch("0x1").DeleteEdge("_STAR_ALL", "0x2"),
+		"wildcard set":      dgdao.NewPatch("0x1").Set("_STAR_ALL", "X"),
 		"reserved key":      dgdao.NewPatch("0x1").Set("uid", "0x2"),
 		"zero target":       dgdao.NewPatch("0x1").DeleteEdge("friends", "0x0"),
 		"nested write":      dgdao.NewPatch("0x1").Set("friends", &Person{Name: "X"}),
@@ -101,13 +108,24 @@ func TestPatchMutationError(t *testing.T) {
 	check("second", "")
 }
 
+type encodedScore float64
+
+func (encodedScore) MarshalJSON() ([]byte, error) {
+	return []byte("7.5"), nil
+}
+
 func TestPatchScalarValues(t *testing.T) {
+	type score float64
+	type score32 float32
 	type record struct {
 		UID       string   `json:"uid,omitempty"`
 		DType     []string `json:"dgraph.type,omitempty"`
 		StudentID string   `json:"student_id,omitempty"`
 		Number    int64    `json:"number,omitempty"`
 		Score     float64  `json:"score,omitempty"`
+		Score64   float64  `json:"score64,omitempty"`
+		Score32   float64  `json:"score32,omitempty"`
+		Encoded   float64  `json:"encoded,omitempty"`
 		Active    bool     `json:"active,omitempty"`
 		Grade     string   `json:"grade,omitempty"`
 	}
@@ -119,7 +137,8 @@ func TestPatchScalarValues(t *testing.T) {
 
 	const number int64 = 1<<53 + 1
 	err := dgdao.NewPatch(node.UID).Set("student_id", "[1 3]").Set("number", number).
-		Set("score", 1e20).Set("active", true).DeletePredicate("grade").Apply(ctx, client)
+		Set("score", 1e20).Set("score64", score(1e20)).Set("score32", score32(1e20)).
+		Set("encoded", encodedScore(1e20)).Set("active", true).DeletePredicate("grade").Apply(ctx, client)
 	require.NoError(t, err)
 
 	var got record
@@ -127,6 +146,9 @@ func TestPatchScalarValues(t *testing.T) {
 	require.Equal(t, number, got.Number)
 	require.Equal(t, "[1 3]", got.StudentID)
 	require.Equal(t, 1e20, got.Score)
+	require.Equal(t, 1e20, got.Score64)
+	require.Equal(t, float64(float32(1e20)), got.Score32)
+	require.Equal(t, 7.5, got.Encoded)
 	require.True(t, got.Active)
 	require.Empty(t, got.Grade)
 }

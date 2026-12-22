@@ -10,10 +10,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/dgraph-io/dgo/v250/protos/api"
 	"github.com/dgraph-io/dgraph/v25/dql"
+	"github.com/dgraph-io/dgraph/v25/x"
 )
 
 // Patch collects predicate changes for one UID. Apply reports validation and mutation errors.
@@ -54,13 +56,6 @@ func patchScalar(value any) (*api.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	// JSON can spell a finite float as an integer outside the int64 range.
-	switch v := value.(type) {
-	case float64:
-		return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: v}}, nil
-	case float32:
-		return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: float64(v)}}, nil
-	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var scalar any
@@ -73,6 +68,11 @@ func patchScalar(value any) (*api.Value, error) {
 	case bool:
 		return &api.Value{Val: &api.Value_BoolVal{BoolVal: v}}, nil
 	case json.Number:
+		// JSON can spell a finite float as an integer outside the int64 range.
+		_, custom := value.(json.Marshaler)
+		if original := reflect.ValueOf(value); !custom && original.CanFloat() {
+			return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: original.Float()}}, nil
+		}
 		if strings.ContainsAny(v.String(), ".eE") {
 			f, err := v.Float64()
 			return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: f}}, err
@@ -152,7 +152,7 @@ func (p *Patch) Apply(ctx context.Context, client Client) error {
 }
 
 func validPatchPredicate(pred string) bool {
-	return isValidPredicateName(pred) && pred != "uid" && pred != "namespace"
+	return isValidPredicateName(pred) && pred != "uid" && pred != "namespace" && pred != x.Star
 }
 
 func (p *Patch) encodeDeletes() ([]byte, error) {
