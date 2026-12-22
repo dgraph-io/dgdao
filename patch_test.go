@@ -58,8 +58,13 @@ func TestPatch(t *testing.T) {
 func TestPatchValidation(t *testing.T) {
 	// Any attempt to acquire a connection through this client panics.
 	client := struct{ dgdao.Client }{}
-	var cycle any
+	var cycle, a, b any
 	cycle = &cycle
+	a, b = &b, &a
+	for _, value := range []any{cycle, a} {
+		err := dgdao.NewPatch("0x1").Set("score", value).Apply(context.Background(), client)
+		require.ErrorContains(t, err, "pointer cycle")
+	}
 	for name, patch := range map[string]*dgdao.Patch{
 		"zero value":        (&dgdao.Patch{}).Set("name", "X").DeletePredicate("role").DeleteEdge("friends", "0x2"),
 		"missing uid":       dgdao.NewPatch("").Set("name", "X"),
@@ -73,7 +78,6 @@ func TestPatchValidation(t *testing.T) {
 		"zero target":       dgdao.NewPatch("0x1").DeleteEdge("friends", "0x0"),
 		"nested write":      dgdao.NewPatch("0x1").Set("friends", &Person{Name: "X"}),
 		"null":              dgdao.NewPatch("0x1").Set("name", nil),
-		"pointer cycle":     dgdao.NewPatch("0x1").Set("score", cycle),
 		"nil float pointer": dgdao.NewPatch("0x1").Set("score", (*float64)(nil)),
 		"integer overflow":  dgdao.NewPatch("0x1").Set("number", uint64(1)<<63),
 		"unencodable":       dgdao.NewPatch("0x1").Set("name", make(chan int)),

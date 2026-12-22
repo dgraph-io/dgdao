@@ -52,6 +52,24 @@ func (p *Patch) Set(predicate string, value any) *Patch {
 
 // Dgraph's JSON parser treats some strings as vectors or upsert expressions.
 func patchScalar(value any) (*api.Value, error) {
+	var source reflect.Value
+	seen := make(map[any]bool)
+	for current := value; current != nil; {
+		if _, custom := current.(json.Marshaler); custom {
+			break
+		}
+		v := reflect.ValueOf(current)
+		if v.Kind() != reflect.Pointer || v.IsNil() {
+			source = v
+			break
+		}
+		if seen[current] {
+			return nil, fmt.Errorf("pointer cycle in patch value")
+		}
+		seen[current] = true
+		current = v.Elem().Interface()
+	}
+
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
@@ -69,16 +87,8 @@ func patchScalar(value any) (*api.Value, error) {
 		return &api.Value{Val: &api.Value_BoolVal{BoolVal: v}}, nil
 	case json.Number:
 		// JSON can spell a finite float as an integer outside the int64 range.
-		for original := reflect.ValueOf(value); original.IsValid(); original = original.Elem() {
-			if _, custom := original.Interface().(json.Marshaler); custom {
-				break
-			}
-			if original.CanFloat() {
-				return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: original.Float()}}, nil
-			}
-			if original.Kind() != reflect.Pointer && original.Kind() != reflect.Interface {
-				break
-			}
+		if source.CanFloat() {
+			return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: source.Float()}}, nil
 		}
 		if strings.ContainsAny(v.String(), ".eE") {
 			f, err := v.Float64()
