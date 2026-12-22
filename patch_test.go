@@ -1,0 +1,101 @@
+/*
+ * SPDX-FileCopyrightText: © 2017-2026 Istari Digital, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package dgdao_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/dgraph-io/dgdao"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPatch(t *testing.T) {
+	client, cleanup := CreateTestClient(t, "file://"+GetTempDir(t))
+	defer cleanup()
+	ctx := context.Background()
+	e := &Enrollment{
+		StudentID: "original",
+		Grade:     "B",
+		InCourse:  []*Course{{Name: "History"}, {Name: "Biology"}, {Name: "Physics"}},
+	}
+	require.NoError(t, client.Insert(ctx, e))
+	keep, remove, other := e.InCourse[0].UID, e.InCourse[1].UID, e.InCourse[2].UID
+	read := func() string {
+		t.Helper()
+		q := fmt.Sprintf("{ node(func: uid(%s)) { student_id grade dgraph.type in_course { uid } } }", e.UID)
+		data, err := client.QueryRaw(ctx, q, nil)
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	before := read()
+	require.Contains(t, before, `"grade":"B"`)
+	require.Contains(t, before, remove)
+	require.Contains(t, before, other)
+	err := dgdao.NewPatch("").Set("student_id", "invalid").DeletePredicate("grade").Apply(ctx, client)
+	require.Error(t, err)
+	require.JSONEq(t, before, read())
+	err = dgdao.NewPatch(e.UID).Set("student_id", "invalid").DeleteEdge("in_course", "").Apply(ctx, client)
+	require.Error(t, err)
+	require.JSONEq(t, before, read())
+
+	err = dgdao.NewPatch(e.UID).Set("student_id", "updated").DeletePredicate("grade").
+		DeleteEdge("in_course", remove).DeleteEdge("in_course", other).Apply(ctx, client)
+	require.NoError(t, err)
+	require.JSONEq(t, fmt.Sprintf(`{"node":[{"student_id":"updated","dgraph.type":["Enrollment"],
+		"in_course":[{"uid":%q}]}]}`, keep), read())
+}
+
+func TestPatchValidation(t *testing.T) {
+	// Any attempt to acquire a connection through this client panics.
+	client := struct{ dgdao.Client }{}
+	for name, patch := range map[string]*dgdao.Patch{
+		"zero value":        (&dgdao.Patch{}).Set("name", "X").DeletePredicate("role").DeleteEdge("friends", "0x2"),
+		"missing uid":       dgdao.NewPatch("").Set("name", "X"),
+		"blank node":        dgdao.NewPatch("_:node").DeletePredicate("name"),
+		"empty patch":       dgdao.NewPatch("0x1"),
+		"invalid predicate": dgdao.NewPatch("0x1").DeletePredicate("*"),
+		"reserved key":      dgdao.NewPatch("0x1").Set("uid", "0x2"),
+		"zero target":       dgdao.NewPatch("0x1").DeleteEdge("friends", "0x0"),
+		"nested write":      dgdao.NewPatch("0x1").Set("friends", &Person{Name: "X"}),
+		"null":              dgdao.NewPatch("0x1").Set("name", nil),
+		"unencodable":       dgdao.NewPatch("0x1").Set("name", make(chan int)),
+		"namespace":         dgdao.NewPatch("0x1").DeletePredicate("namespace"),
+		"conflict":          dgdao.NewPatch("0x1").Set("name", "X").DeletePredicate("name"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Error(t, patch.Apply(context.Background(), client))
+		})
+	}
+}
+
+func TestPatchMutationError(t *testing.T) {
+	client, cleanup := CreateTestClient(t, "file://"+GetTempDir(t))
+	defer cleanup()
+	ctx := context.Background()
+	node := &TestEntity{Name: "first", Description: "keep"}
+	require.NoError(t, client.Insert(ctx, node))
+	require.NoError(t, client.Insert(ctx, &TestEntity{Name: "taken"}))
+
+	check := func(name, description string) {
+		t.Helper()
+		var got TestEntity
+		require.NoError(t, client.Get(ctx, &got, node.UID))
+		require.Equal(t, name, got.Name)
+		require.Equal(t, description, got.Description)
+	}
+	err := dgdao.NewPatch(node.UID).Set("name", "taken").DeletePredicate("description").Apply(ctx, client)
+	var conflict *dgdao.UniqueError
+	require.ErrorAs(t, err, &conflict)
+	check("first", "keep")
+
+	require.NoError(t, dgdao.NewPatch(node.UID).Set("name", "second").Apply(ctx, client))
+	check("second", "keep")
+	require.NoError(t, dgdao.NewPatch(node.UID).DeletePredicate("description").Apply(ctx, client))
+	check("second", "")
+}
