@@ -64,6 +64,7 @@ func TestPatchValidation(t *testing.T) {
 		"zero target":       dgdao.NewPatch("0x1").DeleteEdge("friends", "0x0"),
 		"nested write":      dgdao.NewPatch("0x1").Set("friends", &Person{Name: "X"}),
 		"null":              dgdao.NewPatch("0x1").Set("name", nil),
+		"integer overflow":  dgdao.NewPatch("0x1").Set("number", uint64(1)<<63),
 		"unencodable":       dgdao.NewPatch("0x1").Set("name", make(chan int)),
 		"namespace":         dgdao.NewPatch("0x1").DeletePredicate("namespace"),
 		"conflict":          dgdao.NewPatch("0x1").Set("name", "X").DeletePredicate("name"),
@@ -98,4 +99,34 @@ func TestPatchMutationError(t *testing.T) {
 	check("second", "keep")
 	require.NoError(t, dgdao.NewPatch(node.UID).DeletePredicate("description").Apply(ctx, client))
 	check("second", "")
+}
+
+func TestPatchScalarValues(t *testing.T) {
+	type record struct {
+		UID       string   `json:"uid,omitempty"`
+		DType     []string `json:"dgraph.type,omitempty"`
+		StudentID string   `json:"student_id,omitempty"`
+		Number    int64    `json:"number,omitempty"`
+		Score     float64  `json:"score,omitempty"`
+		Active    bool     `json:"active,omitempty"`
+		Grade     string   `json:"grade,omitempty"`
+	}
+	client, cleanup := CreateTestClient(t, "file://"+GetTempDir(t))
+	defer cleanup()
+	ctx := context.Background()
+	node := &record{StudentID: "original", Grade: "B"}
+	require.NoError(t, client.Insert(ctx, node))
+
+	const number int64 = 1<<53 + 1
+	err := dgdao.NewPatch(node.UID).Set("student_id", "[1 3]").Set("number", number).
+		Set("score", 1e20).Set("active", true).DeletePredicate("grade").Apply(ctx, client)
+	require.NoError(t, err)
+
+	var got record
+	require.NoError(t, client.Get(ctx, &got, node.UID))
+	require.Equal(t, number, got.Number)
+	require.Equal(t, "[1 3]", got.StudentID)
+	require.Equal(t, 1e20, got.Score)
+	require.True(t, got.Active)
+	require.Empty(t, got.Grade)
 }

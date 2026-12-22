@@ -6,9 +6,11 @@
 package dgdao
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/dgraph-io/dgo/v250/protos/api"
 	"github.com/dgraph-io/dgraph/v25/dql"
@@ -17,7 +19,7 @@ import (
 // Patch collects predicate changes for one UID. Apply reports validation and mutation errors.
 type Patch struct {
 	uid string
-	set map[string]json.RawMessage
+	set map[string]*api.Value
 	del map[string][]patchTarget
 	err error
 }
@@ -34,18 +36,52 @@ func NewPatch(uid string) *Patch {
 
 // Set assigns a non-null JSON scalar to predicate.
 func (p *Patch) Set(predicate string, value any) *Patch {
+	scalar, err := patchScalar(value)
+	if err != nil {
+		p.err = fmt.Errorf("set %q: %w", predicate, err)
+		return p
+	}
+	if p.set == nil {
+		p.set = make(map[string]*api.Value)
+	}
+	p.set[predicate] = scalar
+	return p
+}
+
+// Dgraph's JSON parser treats some strings as vectors or upsert expressions.
+func patchScalar(value any) (*api.Value, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
-		p.err = fmt.Errorf("marshal %q: %w", predicate, err)
-	} else if data[0] == '{' || data[0] == '[' || string(data) == "null" {
-		p.err = fmt.Errorf("expected a scalar value for %q", predicate)
-	} else {
-		if p.set == nil {
-			p.set = make(map[string]json.RawMessage)
-		}
-		p.set[predicate] = data
+		return nil, err
 	}
-	return p
+	// JSON can spell a finite float as an integer outside the int64 range.
+	switch v := value.(type) {
+	case float64:
+		return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: v}}, nil
+	case float32:
+		return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: float64(v)}}, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var scalar any
+	if err := decoder.Decode(&scalar); err != nil {
+		return nil, err
+	}
+	switch v := scalar.(type) {
+	case string:
+		return &api.Value{Val: &api.Value_StrVal{StrVal: v}}, nil
+	case bool:
+		return &api.Value{Val: &api.Value_BoolVal{BoolVal: v}}, nil
+	case json.Number:
+		if strings.ContainsAny(v.String(), ".eE") {
+			f, err := v.Float64()
+			return &api.Value{Val: &api.Value_DoubleVal{DoubleVal: f}}, err
+		}
+		i, err := v.Int64()
+		return &api.Value{Val: &api.Value_IntVal{IntVal: i}}, err
+	default:
+		return nil, fmt.Errorf("expected a non-null scalar")
+	}
 }
 
 // DeletePredicate clears every value of predicate, including all targets of a UID predicate.
@@ -85,19 +121,21 @@ func (p *Patch) Apply(ctx context.Context, client Client) error {
 	if len(p.set)+len(p.del) == 0 {
 		return fmt.Errorf("empty patch")
 	}
-	for pred := range p.set {
+	mu := &api.Mutation{CommitNow: true, Set: make([]*api.NQuad, 0, len(p.set))}
+	for pred, value := range p.set {
+		if !validPatchPredicate(pred) {
+			return fmt.Errorf("invalid predicate %q", pred)
+		}
 		if _, ok := p.del[pred]; ok {
 			return fmt.Errorf("cannot set and delete %q", pred)
 		}
+		mu.Set = append(mu.Set, &api.NQuad{Subject: p.uid, Predicate: pred, ObjectValue: value})
 	}
-	set, err := encodePatch(p.uid, p.set)
+	del, err := p.encodeDeletes()
 	if err != nil {
 		return err
 	}
-	del, err := encodePatch(p.uid, p.del)
-	if err != nil {
-		return err
-	}
+	mu.DeleteJson = del
 	if client == nil {
 		return fmt.Errorf("patch requires a client")
 	}
@@ -106,21 +144,25 @@ func (p *Patch) Apply(ctx context.Context, client Client) error {
 		return err
 	}
 	defer release()
-	_, err = dg.NewTxn().Mutate(ctx, &api.Mutation{SetJson: set, DeleteJson: del, CommitNow: true})
+	_, err = dg.NewTxn().Mutate(ctx, mu)
 	if unique := parseUniqueError(err); unique != nil {
 		return unique
 	}
 	return err
 }
 
-func encodePatch[T any](uid string, fields map[string]T) ([]byte, error) {
+func validPatchPredicate(pred string) bool {
+	return isValidPredicateName(pred) && pred != "uid" && pred != "namespace"
+}
+
+func (p *Patch) encodeDeletes() ([]byte, error) {
 	// A delete containing only a UID would remove the entire node.
-	if len(fields) == 0 {
+	if len(p.del) == 0 {
 		return nil, nil
 	}
-	node := map[string]any{"uid": uid}
-	for pred, value := range fields {
-		if !isValidPredicateName(pred) || pred == "uid" || pred == "namespace" {
+	node := map[string]any{"uid": p.uid}
+	for pred, value := range p.del {
+		if !validPatchPredicate(pred) {
 			return nil, fmt.Errorf("invalid predicate %q", pred)
 		}
 		node[pred] = value
