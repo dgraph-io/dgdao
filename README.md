@@ -874,12 +874,19 @@ if errors.Is(err, dgdao.ErrNotFound) {
 
 ### Query builder
 
+Builder methods modify the same query in place. Start each independent query with
+`users.Query(ctx)`.
+
+- `Filter`, `OrderAsc`, `OrderDesc`, and `WhereEdge` accumulate clauses.
+- For `First`, `Offset`, `After`, `Cascade`, `Name`, `RootFunc`, and `Vars`, each call
+  replaces the arguments from the previous call to that method.
+
 `First(n)` limits results. `FetchNode()` returns the first match as `*T`.
 `Node(&dst)` replaces a record and `Node()` checks for a match. All three and
 `Get(ctx, uid)` return `dgdao.ErrNotFound` on a miss. `FetchNodes()` returns `[]T`
 and `Nodes(&rows)` replaces a slice. Both yield an empty slice on a miss.
 
-- **Filters** accumulate and AND together. Each fragment is parenthesized, so a fragment containing
+- **Filters** combine with `AND`. Each fragment is parenthesized, so a fragment containing
   `OR` keeps its precedence when combined.
 - **`OrGroup`** ORs several sub-scopes into one parenthesized group:
 
@@ -897,8 +904,10 @@ and `Nodes(&rows)` replaces a slice. Both yield an empty slice on a miss.
   filter cannot express. It renders a server-side `var` block, so the matched UIDs never leave the
   server and memory stays bounded no matter how many roots match. When you also set a root, the edge
   match intersects it rather than replacing it.
-- **`IterNodes`** streams arbitrarily large result sets one page at a time over a single read-only
-  snapshot.
+- **`IterNodes`** reads one page at a time starting at `Offset`. When `n` is positive,
+  `First(n)` limits the entire iteration to `n` rows. Pages share a snapshot except when
+  `WhereEdge` runs outside a transaction supplied to `InTxn`. Paging changes the builder's
+  offset and limit, so start a new query after iteration.
 - **`MultiQuery`** batches several same-type blocks into one round-trip:
 
   ```go

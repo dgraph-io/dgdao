@@ -19,12 +19,8 @@ import (
 	"github.com/dolan-in/dgman/v2"
 )
 
-// ErrDetachedQuery is returned by a terminal (Node, Nodes, FetchNode, FetchNodes, NodesAndCount,
-// IterNodes) called on a detached query — one built with NewDetachedQuery,
-// which has no connection and no underlying dgman query. A detached query
-// exists only to capture a filter sub-scope for OrGroup or WhereEdge; it has no
-// execution path. Terminals return this error (testable with errors.Is) rather
-// than nil-panicking on the absent underlying query.
+// ErrDetachedQuery reports an attempt to execute a query built with NewDetachedQuery.
+// Detached queries only collect filters for OrGroup or WhereEdge.
 var ErrDetachedQuery = errors.New(
 	"typed: cannot execute a detached query built with NewDetachedQuery; " +
 		"it captures a filter sub-scope for OrGroup or WhereEdge and has no execution path",
@@ -39,17 +35,8 @@ const (
 	edgeCountBlock = "mgCount"
 )
 
-// Query is a fluent, type-safe query builder over records of type T. Builder
-// methods return *Query[T] for chaining, except As, Var, and GroupBy, which
-// change the result shape and transition to *RawQuery; terminal methods
-// (Node, Nodes, FetchNode, FetchNodes, IterNodes) execute the query and decode typed results.
-//
-// Builder methods modify the same query in place. Start a new query for each
-// independent chain. The last call to First, Offset, After, Cascade, Name,
-// RootFunc, or Vars wins. Filter, OrderAsc, OrderDesc, and WhereEdge accumulate.
-// Filter combines its expressions with AND (see CombinedFilter and OrGroup).
-//
-// IterNodes starts at Offset. First(n) limits it to n rows when n is positive.
+// Query is a mutable query builder for records of type T.
+// Use a separate builder for each independent query.
 type Query[T any] struct {
 	q       *dgman.Query
 	initErr error

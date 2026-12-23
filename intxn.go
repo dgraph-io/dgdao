@@ -17,7 +17,7 @@ import (
 type ClientTxn struct{ *txnOps }
 
 // InTxn borrows tx. If tx is nil or setup failed, untyped Query returns nil.
-// Check Err before chaining calls on the returned dgman query.
+// Check ClientTxn.Err() before calling Query.
 func InTxn(tx *Txn) *ClientTxn {
 	if tx == nil {
 		return &ClientTxn{&txnOps{ctx: context.Background(), initErr: errors.New("InTxn: nil Txn")}}

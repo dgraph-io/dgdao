@@ -21,7 +21,7 @@ type ClientCore interface {
 	Mutation(context.Context) *Mutation
 
 	// Upsert accepts the same inputs as Mutate. It matches records without UIDs
-	// by the given predicates or by the first field tagged dgraph:"upsert".
+	// by the supplied predicates or the first field whose dgraph tag includes upsert.
 	Upsert(context.Context, any, ...string) error
 
 	// GetOrInsert atomically gets the record matching the upsert predicates,
