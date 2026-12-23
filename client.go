@@ -657,10 +657,8 @@ func (c client) Mutate(ctx context.Context, obj any) error {
 	})
 }
 
-// Upsert implements inserting or updating an object or slice of objects in the database.
-// Note that the struct tag `upsert` must be used. One or more predicates can be specified
-// to be used for upserting. If none are specified, the first predicate with the `upsert` tag
-// will be used.
+// Upsert matches records without UIDs on the first field tagged unique or upsert.
+// If you name eligible predicates, it uses the last of those fields in declaration order.
 func (c client) Upsert(ctx context.Context, obj any, predicates ...string) error {
 	return c.process(ctx, obj, "Upsert", func(tx *dgman.TxnContext, obj any) ([]string, error) {
 		return tx.Upsert(obj, predicates...)

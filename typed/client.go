@@ -42,8 +42,8 @@ func (c *Client[T]) Mutate(ctx context.Context, rec *T) (err error) {
 	return c.conn.Mutate(ctx, rec)
 }
 
-// Upsert inserts or updates rec, matching against predicates. With no
-// predicates, the first field tagged dgraph:"upsert" is used.
+// Upsert matches records without UIDs on the first field tagged unique or upsert.
+// If you name eligible predicates, it uses the last of those fields in declaration order.
 func (c *Client[T]) Upsert(ctx context.Context, rec *T, predicates ...string) (err error) {
 	ctx, span := currentTracer().StartSpan(ctx, "upsert", entityName[T]())
 	defer func() { span.End(err) }()

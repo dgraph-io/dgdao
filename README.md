@@ -475,9 +475,15 @@ fmt.Println("Created user with UID:", user.UID)
 
 ### Upserting Data
 
-Without a UID, `Upsert` reuses the UID of the node that matches the upsert predicates.
-If no node matches, it creates one.
-With a UID, it writes to that node. A unique key owned by another node causes a conflict.
+`Upsert` accepts the same inputs as `Mutate`. With a UID, it writes to that node.
+A unique key owned by another node causes a conflict. Without a UID, `Upsert` reuses
+the UID of a matching node or creates a node if none matches.
+
+`Upsert` matches on one field per type. A field qualifies if its `dgraph` tag includes
+`unique` or `upsert`. By default, `Upsert` uses the first eligible field in the struct.
+Pass a predicate name to select another eligible field. If you name several, `Upsert`
+uses the one declared last in the struct, regardless of argument order.
+Multiple predicates never form a composite key.
 
 ```go
 ctx := context.Background()

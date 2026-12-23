@@ -385,19 +385,8 @@ func (qb *Query[T]) FetchNode() (*T, error) {
 	return &rows[0], nil
 }
 
-// IterNodes executes the query and returns an iterator over matching records,
-// paging transparently so a large result set is never materialized at once.
-//
-// IterNodes is a terminal operation: it drives Offset/First internally as it
-// pages and leaves the builder spent — do not call another terminal on the
-// same Query afterward.
-//
-// With no WhereEdge constraints, every page executes against one read-only
-// transaction, so the iteration reads a single consistent snapshot: a
-// concurrent writer cannot make it skip or repeat rows. With WhereEdge
-// constraints, each page is its own request that re-resolves the server-side
-// match var — keeping memory bounded, at the cost of reading each page from a
-// fresh snapshot. On error it yields a final (nil, err) and stops.
+// IterNodes pages through matches and stops after yielding the first error.
+// With WhereEdge, use InTxn to keep all pages in the same transaction.
 func (qb *Query[T]) IterNodes() iter.Seq2[*T, error] {
 	return func(yield func(*T, error) bool) {
 		if err := qb.setupErr(); err != nil {

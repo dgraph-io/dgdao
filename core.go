@@ -20,8 +20,8 @@ type ClientCore interface {
 	// Mutation starts explicit predicate changes without defaults or record hooks.
 	Mutation(context.Context) *Mutation
 
-	// Upsert accepts the same inputs as Mutate. It matches records without UIDs
-	// by the supplied predicates or the first field whose dgraph tag includes upsert.
+	// Upsert matches records without UIDs on the first field tagged unique or upsert.
+	// If you name eligible predicates, it uses the last of those fields in declaration order.
 	Upsert(context.Context, any, ...string) error
 
 	// GetOrInsert atomically gets the record matching the upsert predicates,
