@@ -138,6 +138,9 @@ func newEngineLocked(conf Config) (*Engine, error) {
 			},
 			CommitOrAbortFn: func(ctx context.Context, tc *api.TxnContext) (*api.TxnContext, error) {
 				if tc.Aborted {
+					posting.Oracle().ProcessDelta(&pb.OracleDelta{
+						Txns: []*pb.TxnStatus{{StartTs: tc.StartTs}},
+					})
 					return &api.TxnContext{StartTs: tc.StartTs, Aborted: true}, nil
 				}
 				commitTs, err := engine.z.nextTs()

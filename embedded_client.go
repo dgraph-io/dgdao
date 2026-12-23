@@ -48,7 +48,7 @@ func (c *embeddedDgraphClient) Query(
 	ctx = x.AttachNamespace(ctx, c.ns.ID())
 
 	// For requests with both query and mutations (upsert case)
-	if len(in.Mutations) > 0 && in.Query != "" {
+	if len(in.Mutations) > 0 && strings.TrimSpace(in.Query) != "" {
 		return c.engine.upsert(ctx, c.ns, in)
 	}
 

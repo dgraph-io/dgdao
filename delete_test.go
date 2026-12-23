@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/dgo/v250/protos/api"
+	"github.com/dgraph-io/dgraph/v25/posting"
 	"github.com/dolan-in/dgman/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -269,12 +270,42 @@ func TestEmbeddedDeleteConditionRequiresQuery(t *testing.T) {
 	raw, release, err := client.DgraphClient()
 	require.NoError(t, err)
 	defer release()
-	err = dgman.NewTxnContext(ctx, raw).SetCommitNow().Delete(&dgman.DeleteParams{
-		Cond:  "@if(gt(len(target), 10))",
-		Nodes: []dgman.DeleteNode{{UID: doc.UID}},
+	for _, query := range []string{"", " \n"} {
+		_, err := raw.NewTxn().Do(ctx, &api.Request{
+			Query:     query,
+			CommitNow: true,
+			Mutations: []*api.Mutation{{
+				Cond:      "@if(gt(len(target), 10))",
+				DelNquads: []byte("<" + doc.UID + "> <name> * ."),
+			}},
+		})
+		require.ErrorContains(t, err, "requires a query")
+		var got txnDoc
+		require.NoError(t, client.Get(ctx, &got, doc.UID))
+		require.Equal(t, doc.Name, got.Name)
+	}
+}
+
+func TestEmbeddedDeleteQueryAbort(t *testing.T) {
+	client, cleanup := CreateTestClient(t, "file://"+GetTempDir(t))
+	defer cleanup()
+	ctx := t.Context()
+	doc := &txnDoc{Name: "keep", Note: "scalar"}
+	require.NoError(t, client.Insert(ctx, doc))
+	raw, release, err := client.DgraphClient()
+	require.NoError(t, err)
+	defer release()
+	query := dgman.NewQueryBlock(dgman.NewQuery().Model(doc).UID(doc.UID).Query(`{ target as uid }`))
+	_, err = dgman.NewTxnContext(ctx, raw).SetCommitNow().DeleteQuery(query, &dgman.DeleteParams{
+		Nodes: []dgman.DeleteNode{{
+			UID:   doc.UID,
+			Edges: []dgman.DeleteEdge{{Pred: "name"}, {Pred: "note", UIDs: []string{"target"}}},
+		}},
 	})
-	require.ErrorContains(t, err, "requires a query")
+	require.ErrorContains(t, err, "of type scalar is uid")
 	var got txnDoc
 	require.NoError(t, client.Get(ctx, &got, doc.UID))
 	require.Equal(t, doc.Name, got.Name)
+	require.Equal(t, doc.Note, got.Note)
+	require.Zero(t, posting.Oracle().NumPendingTxns())
 }
