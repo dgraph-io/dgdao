@@ -148,12 +148,14 @@ func newEngineLocked(conf Config) (*Engine, error) {
 				delta := &pb.OracleDelta{
 					Txns: []*pb.TxnStatus{{StartTs: tc.StartTs, CommitTs: commitTs}},
 				}
-				posting.Oracle().ProcessDelta(delta)
+				if err := worker.ApplyCommited(ctx, delta); err != nil {
+					return nil, err
+				}
 				return &api.TxnContext{StartTs: tc.StartTs, CommitTs: commitTs}, nil
 			},
 			ApplyMutationsFn: func(ctx context.Context, m *pb.Mutations) (*api.TxnContext, error) {
 				// Create a proposal with the mutations
-				p := &pb.Proposal{Mutations: m}
+				p := &pb.Proposal{Mutations: m, StartTs: m.StartTs}
 				err := worker.ApplyMutations(ctx, p)
 				return &api.TxnContext{StartTs: m.StartTs}, err
 			},
@@ -363,6 +365,41 @@ func (engine *Engine) queryWithLock(ctx context.Context,
 	})
 }
 
+func (engine *Engine) upsert(ctx context.Context, ns *Namespace, in *api.Request) (*api.Response, error) {
+	engine.mutex.Lock()
+	defer engine.mutex.Unlock()
+	if !engine.isOpen.Load() {
+		return nil, ErrClosedEngine
+	}
+	// Register predicates locally so Dgraph never asks a remote Zero for their tablets.
+	for _, mu := range in.Mutations {
+		dm, err := edgraph.ParseMutationObject(ctx, mu)
+		if err != nil {
+			return nil, err
+		}
+		for _, nq := range append(dm.Set, dm.Del...) {
+			worker.InitTablet(x.NamespaceAttr(ns.ID(), nq.Predicate))
+		}
+	}
+	ts, err := engine.z.nextTs()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&edgraph.Server{}).QueryNoAuth(ctx, &api.Request{
+		Query:     in.Query,
+		Vars:      in.Vars,
+		Mutations: in.Mutations,
+		StartTs:   ts,
+		CommitNow: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Embedded writes commit immediately. Keep dgo's transaction timestamp across calls.
+	resp.Txn = &api.TxnContext{StartTs: in.StartTs}
+	return resp, nil
+}
+
 func (engine *Engine) mutate(ctx context.Context, ns *Namespace, ms []*api.Mutation) (map[string]uint64, error) {
 	if len(ms) == 0 {
 		return nil, nil
@@ -372,6 +409,9 @@ func (engine *Engine) mutate(ctx context.Context, ns *Namespace, ms []*api.Mutat
 	defer engine.mutex.Unlock()
 	dms := make([]*dql.Mutation, 0, len(ms))
 	for _, mu := range ms {
+		if strings.TrimSpace(mu.Cond) != "" {
+			return nil, errors.New("conditional mutation requires a query")
+		}
 		dm, err := edgraph.ParseMutationObject(ctx, mu)
 		if err != nil {
 			return nil, fmt.Errorf("error parsing mutation: %w", err)
