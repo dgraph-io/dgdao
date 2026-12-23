@@ -11,6 +11,8 @@ on:
       - "**/*.go"
       - "**/go.mod"
       - .github/workflows/*
+      - Makefile
+      - scripts/deps.sh
 
 permissions:
   contents: read
@@ -29,5 +31,5 @@ jobs:
           go-version: 1.26.4
           cache-dependency-path: go.sum
 
-      - name: Run Unit Tests
-        run: BENCHMARK_DURATION=30s go test -race -v ./load_test/...
+      - name: Run load tests
+        run: make test-load BENCHMARK_DURATION=30s

@@ -13,7 +13,8 @@ on:
       - "**/go.sum"
       - "**/*.md"
       - .github/workflows/*
-      - justfile
+      - Makefile
+      - scripts/deps.sh
       - dgtest/**
 
 permissions:
@@ -41,8 +42,8 @@ jobs:
           go-version: 1.26.4
           cache-dependency-path: go.sum
 
-      - name: Run Unit Tests
-        run: go test -short -race -v ./...
+      - name: Build, vet and test
+        run: make check
 
   ci-go-tests-dgraph:
     timeout-minutes: 20
@@ -58,9 +59,9 @@ jobs:
           go-version: 1.26.4
           cache-dependency-path: go.sum
 
-      - uses: extractions/setup-just@v3
+      - run: make deps
 
       - name: Run integration tests
         env:
           BENCHMARK_DURATION: 30s
-        run: just test-integration
+        run: make test-integration

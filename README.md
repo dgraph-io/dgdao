@@ -1276,11 +1276,18 @@ Temporary folders created during tests may not be cleaned up properly on Windows
 periodically clean up these folders. The temporary folders are created in the Windows temp
 directory, `C:\Users\<username>\AppData\Local\Temp\dgdao_test*`.
 
-## Testing
+## Getting started with development
 
-Run `just test` for embedded race tests. With Docker Compose available,
-`BENCHMARK_DURATION=30s just test-integration` runs the full suite on an isolated
-Zero and Alpha. Engine tests still use embedded Dgraph.
+Install GNU Make with `xcode-select --install` on macOS, `sudo apt-get install make` on Debian or
+Ubuntu, or `sudo dnf install make` on Fedora.
+
+Run `make deps` to check Go, Docker and Compose and download Go modules. To install missing tools,
+run `make setup`. Linux package installation requires sudo.
+
+- `make check` builds and vets all packages and runs embedded race tests without Docker.
+- `make test-integration BENCHMARK_DURATION=30s` runs the full suite. Start Docker first.
+  Compose starts an isolated Zero and Alpha. Engine tests still use embedded Dgraph.
+- `make clean` deletes all `*_gen.go` files in the source tree.
 
 ## Contributing
 
