@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/dgraph-io/dgo/v250/protos/api"
+	"github.com/dgraph-io/dgraph/v25/posting"
+	"github.com/dolan-in/dgman/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -188,4 +190,122 @@ func TestDeletePredicate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDeleteQuery(t *testing.T) {
+	for _, db := range txnURICases(t) {
+		t.Run(db.name, func(t *testing.T) {
+			if db.skip {
+				t.Skip("DGDAO_TEST_ADDR not set")
+			}
+			client, cleanup := CreateTestClient(t, db.uri)
+			defer cleanup()
+			ctx := t.Context()
+			for _, tc := range []struct {
+				name, cond    string
+				bound, unlink bool
+			}{
+				{"literal false", "@if(gt(len(target), 10))", false, false},
+				{"bound false", "@if(gt(len(target), 10))", true, false},
+				{"literal true", "@if(eq(len(target), 1))", false, true},
+				{"bound true", "@if(eq(len(target), 1))", true, true},
+				{"bound unconditional", "", true, true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					a := &txnDoc{Name: tc.name + " A"}
+					b := &txnDoc{Name: tc.name + " B"}
+					film := &txnDoc{Name: tc.name, Related: []*txnDoc{a, b}}
+					require.NoError(t, client.Insert(ctx, film))
+					target := b.UID
+					if tc.bound {
+						target = "target"
+					}
+					raw, release, err := client.DgraphClient()
+					require.NoError(t, err)
+					defer release()
+					tx := dgman.NewTxnContext(ctx, raw).SetCommitNow()
+					var before txnDoc
+					query := dgman.NewQueryBlock(dgman.NewQuery().Model(&before).UID(film.UID).
+						Query(fmt.Sprintf(`{ uid related @filter(eq(name, %q)) { target as uid name } }`, b.Name)))
+					result, err := tx.DeleteQuery(query, &dgman.DeleteParams{
+						Cond: tc.cond,
+						Nodes: []dgman.DeleteNode{{
+							UID:   film.UID,
+							Edges: []dgman.DeleteEdge{{Pred: "related", UIDs: []string{target}}},
+						}},
+					})
+					require.NoError(t, err)
+					require.NoError(t, result.Scan())
+					require.Len(t, before.Related, 1)
+					require.Equal(t, b.UID, before.Related[0].UID)
+
+					for _, director := range film.Related {
+						var got txnDoc
+						require.NoError(t, client.Get(ctx, &got, director.UID))
+						require.Equal(t, director.Name, got.Name)
+					}
+					var got txnDoc
+					require.NoError(t, client.Get(ctx, &got, film.UID))
+					links := make([]string, 0, len(got.Related))
+					for _, director := range got.Related {
+						links = append(links, director.UID)
+					}
+					want := []string{a.UID, b.UID}
+					if tc.unlink {
+						want = want[:1]
+					}
+					require.ElementsMatch(t, want, links)
+				})
+			}
+		})
+	}
+}
+
+func TestEmbeddedDeleteConditionRequiresQuery(t *testing.T) {
+	client, cleanup := CreateTestClient(t, "file://"+GetTempDir(t))
+	defer cleanup()
+	ctx := t.Context()
+	doc := &txnDoc{Name: "keep"}
+	require.NoError(t, client.Insert(ctx, doc))
+	raw, release, err := client.DgraphClient()
+	require.NoError(t, err)
+	defer release()
+	for _, query := range []string{"", " \n"} {
+		_, err := raw.NewTxn().Do(ctx, &api.Request{
+			Query:     query,
+			CommitNow: true,
+			Mutations: []*api.Mutation{{
+				Cond:      "@if(gt(len(target), 10))",
+				DelNquads: []byte("<" + doc.UID + "> <name> * ."),
+			}},
+		})
+		require.ErrorContains(t, err, "requires a query")
+		var got txnDoc
+		require.NoError(t, client.Get(ctx, &got, doc.UID))
+		require.Equal(t, doc.Name, got.Name)
+	}
+}
+
+func TestEmbeddedDeleteQueryAbort(t *testing.T) {
+	client, cleanup := CreateTestClient(t, "file://"+GetTempDir(t))
+	defer cleanup()
+	ctx := t.Context()
+	doc := &txnDoc{Name: "keep", Note: "scalar"}
+	require.NoError(t, client.Insert(ctx, doc))
+	raw, release, err := client.DgraphClient()
+	require.NoError(t, err)
+	defer release()
+	query := dgman.NewQueryBlock(dgman.NewQuery().Model(doc).UID(doc.UID).Query(`{ target as uid }`))
+	_, err = dgman.NewTxnContext(ctx, raw).SetCommitNow().DeleteQuery(query, &dgman.DeleteParams{
+		Nodes: []dgman.DeleteNode{{
+			UID:   doc.UID,
+			Edges: []dgman.DeleteEdge{{Pred: "name"}, {Pred: "note", UIDs: []string{"target"}}},
+		}},
+	})
+	require.ErrorContains(t, err, "of type scalar is uid")
+	var got txnDoc
+	require.NoError(t, client.Get(ctx, &got, doc.UID))
+	require.Equal(t, doc.Name, got.Name)
+	require.Equal(t, doc.Note, got.Note)
+	require.Zero(t, posting.Oracle().NumPendingTxns())
 }
