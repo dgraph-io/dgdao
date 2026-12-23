@@ -14,16 +14,14 @@ import (
 // ClientCore exposes record operations without connection lifecycle or transaction entry.
 type ClientCore interface {
 	// Mutate sets supplied fields on each record, assigning a UID when absent.
-	// The record must be a pointer to a struct with appropriate dgraph tags.
+	// Pass a struct pointer, a slice of struct pointers, or a pointer to that slice.
 	Mutate(context.Context, any) error
 
 	// Mutation starts explicit predicate changes without defaults or record hooks.
 	Mutation(context.Context) *Mutation
 
-	// Upsert inserts a record if it doesn't exist or updates it if it does.
-	// This operation requires a field with a unique directive in the dgraph
-	// tag. If no predicates are specified, the first predicate with the
-	// `upsert` tag will be used.
+	// Upsert accepts the same inputs as Mutate. It matches records without UIDs
+	// by the given predicates or by the first field tagged dgraph:"upsert".
 	Upsert(context.Context, any, ...string) error
 
 	// GetOrInsert atomically gets the record matching the upsert predicates,

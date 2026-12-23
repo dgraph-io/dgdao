@@ -28,8 +28,19 @@ func verifiedAddress(ctx context.Context) (string, error) {
 	if !regexp.MustCompile("^dgdao-[0-9a-f]{32}$").MatchString(project) || !regexp.MustCompile("^[0-9a-f]{64}$").MatchString(id) {
 		return "", fmt.Errorf("missing Compose project or Alpha container ID")
 	}
+	socket := os.Getenv("DOCKER_HOST")
+	if socket == "" || os.Getenv("DOCKER_CONTEXT") != "" {
+		host, err := exec.CommandContext(ctx, "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
+		if err != nil {
+			return "", fmt.Errorf("inspect Docker context: %w", err)
+		}
+		socket = strings.TrimSpace(string(host))
+	}
+	if !strings.HasPrefix(socket, "unix:///") {
+		return "", fmt.Errorf("integration tests require a local Docker daemon (Unix socket)")
+	}
 	const format = `{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}} {{.State.Running}} {{range index .NetworkSettings.Ports "9080/tcp"}}{{.HostIp}}:{{.HostPort}}{{end}}`
-	out, err := exec.CommandContext(ctx, "docker", "container", "inspect", "--format", format, id).CombinedOutput()
+	out, err := exec.CommandContext(ctx, "docker", "--host", socket, "container", "inspect", "--format", format, id).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("inspect Alpha: %w: %s", err, out)
 	}
@@ -87,7 +98,8 @@ func ServerURI(t testing.TB) string {
 	return uri
 }
 
-// URI returns a clean database on the selected backend.
+// URI drops all data and schema in server mode. Call it once per test
+// and reuse the returned URI for every client in that test.
 func URI(t testing.TB) string {
 	t.Helper()
 	if uri := ServerURI(t); uri != "" {

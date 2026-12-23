@@ -650,19 +650,8 @@ func (c client) validateOne(ctx context.Context, val reflect.Value) error {
 }
 
 // Mutate writes the supplied fields and assigns missing UIDs.
-// Passed object must be a pointer to a struct with appropriate dgraph tags.
+// Pass a struct pointer, a slice of struct pointers, or a pointer to that slice.
 func (c client) Mutate(ctx context.Context, obj any) error {
-	obj = AsRecord(obj)
-	// Apply defaults before validation, so a defaulted field can satisfy a
-	// validate:"required" rule.
-	if err := c.applyDefaults(ctx, obj); err != nil {
-		return err
-	}
-	// Validate struct before insertion
-	if err := c.validateStruct(ctx, obj); err != nil {
-		return err
-	}
-
 	return c.process(ctx, obj, "Mutate", func(tx *dgman.TxnContext, obj any) ([]string, error) {
 		return tx.MutateBasic(obj)
 	})
@@ -673,17 +662,6 @@ func (c client) Mutate(ctx context.Context, obj any) error {
 // to be used for upserting. If none are specified, the first predicate with the `upsert` tag
 // will be used.
 func (c client) Upsert(ctx context.Context, obj any, predicates ...string) error {
-	obj = AsRecord(obj)
-	// Apply defaults before validation, so a defaulted field can satisfy a
-	// validate:"required" rule.
-	if err := c.applyDefaults(ctx, obj); err != nil {
-		return err
-	}
-	// Validate struct before upsert
-	if err := c.validateStruct(ctx, obj); err != nil {
-		return err
-	}
-
 	return c.process(ctx, obj, "Upsert", func(tx *dgman.TxnContext, obj any) ([]string, error) {
 		return tx.Upsert(obj, predicates...)
 	})

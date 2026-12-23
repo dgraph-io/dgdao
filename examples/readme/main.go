@@ -45,7 +45,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println("Insert successful, entity UID:", entity.UID)
+	fmt.Println("Created entity with UID", entity.UID)
 
 	// Query the entity
 	var result TestEntity

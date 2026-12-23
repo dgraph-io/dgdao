@@ -91,11 +91,7 @@ func TestAsRecord_PointerReceiverRecordOnValue(t *testing.T) {
 	}
 }
 
-// recordingClient is the minimal surface needed to verify that wrappers
-// passed to the Client interface get unwrapped before reaching internal
-// reflection. It records whatever it received and returns nil. Each method
-// applies obj = AsRecord(obj) at the top, mirroring the patch landing
-// in this task.
+// recordingClient records the values after AsRecord unwraps them.
 type recordingClient struct {
 	seen []any
 }
@@ -147,7 +143,7 @@ func TestAsRecord_VariadicUnwrapsEachElement(t *testing.T) {
 }
 
 func TestAsRecord_SliceOfWrappersUnwrapsEach(t *testing.T) {
-	// Insert/Upsert accept a slice of objects; a []*wrapper must be unwrapped
+	// Mutate/Upsert accept a slice of objects; a []*wrapper must be unwrapped
 	// element-wise into the inner records, yielding a typed []T dgman accepts.
 	a := &fakeRecord{name: "Studio"}
 	b := &fakeRecord{name: "Film"}

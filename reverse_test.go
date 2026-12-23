@@ -442,7 +442,7 @@ func TestReverseEdgeUpsertPreservesEdges(t *testing.T) {
 	}
 }
 
-func TestInsertMultipleEntitiesWithReverseEdges(t *testing.T) {
+func TestMutateCreatesMultipleEntitiesWithReverseEdges(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -512,7 +512,7 @@ func TestInsertMultipleEntitiesWithReverseEdges(t *testing.T) {
 			}
 
 			err := client.Mutate(ctx, departments)
-			require.NoError(t, err, "Insert slice of departments should succeed")
+			require.NoError(t, err, "Mutate slice of departments should succeed")
 
 			// Verify all departments got UIDs assigned
 			for i, dept := range departments {

@@ -36,23 +36,22 @@ deps-modules: deps-go
 
 check: build vet test ## Build, vet and run embedded tests
 
-gen: deps-go ## Run Go generators
-	go generate ./...
+gen: deps-modules ## Check Go dependencies (this module has no generators)
 
 build: gen ## Build all packages
 	go build ./...
 
-vet: deps-go ## Run go vet on all packages
+vet: gen ## Run go vet on all packages
 	go vet ./...
 
-test: deps-go ## Run the short suite with embedded Dgraph and the race detector
+test: gen ## Run the short suite with embedded Dgraph and the race detector
 	go test -short -race -v ./...
 
-test-load: deps-go ## Run the load tests with the race detector
+test-load: gen ## Run the load tests with the race detector
 	go test -race -v ./load_test/...
 
-test-integration: deps-go deps-compose ## Run the full suite with an isolated Dgraph cluster
-	DGDAO_ROLLBACK_TESTS="TestTxnRollback TestBoundUpsertConflict TestTxnDeleteQuery TestMutationRequest" bash dgtest/run.sh
+test-integration: gen deps-compose ## Run the full suite with an isolated Dgraph cluster
+	DGDAO_ROLLBACK_TESTS="TestTxnRollback TestTxnCommitConflict TestBoundUpsertConflict TestTxnDeleteQuery TestMutationRequest" bash dgtest/run.sh
 
 .PHONY: clean
 clean: ## Remove *_gen.go files from the source tree

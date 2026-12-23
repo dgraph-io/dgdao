@@ -24,20 +24,20 @@ func TestDropData(t *testing.T) {
 
 			entity := TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Insert method",
+				Description: "This is a test entity for the Mutate method",
 				CreatedAt:   time.Now(),
 			}
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
 			err = client.Get(ctx, &entity, uid)
 			require.NoError(t, err, "Get should succeed")
 			require.Equal(t, entity.Name, "Test Entity", "Name should match")
-			require.Equal(t, entity.Description, "This is a test entity for the Insert method", "Description should match")
+			require.Equal(t, entity.Description, "This is a test entity for the Mutate method", "Description should match")
 
 			err = client.DropData(ctx)
 			require.NoError(t, err, "DropData should succeed")
@@ -63,20 +63,20 @@ func TestDropAll(t *testing.T) {
 
 			entity := TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Insert method",
+				Description: "This is a test entity for the Mutate method",
 				CreatedAt:   time.Now(),
 			}
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
 			err = client.Get(ctx, &entity, uid)
 			require.NoError(t, err, "Get should succeed")
 			require.Equal(t, entity.Name, "Test Entity", "Name should match")
-			require.Equal(t, entity.Description, "This is a test entity for the Insert method", "Description should match")
+			require.Equal(t, entity.Description, "This is a test entity for the Mutate method", "Description should match")
 
 			err = client.DropAll(ctx)
 			require.NoError(t, err, "DropAll should succeed")

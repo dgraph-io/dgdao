@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 
@@ -22,11 +23,11 @@ import (
 type Mutation struct {
 	send func(*api.Mutation) error
 	set  map[string]*api.Value
-	del  map[string][]patchTarget
+	del  map[string][]mutationTarget
 	err  error
 }
 
-type patchTarget struct {
+type mutationTarget struct {
 	UID string `json:"uid"`
 }
 
@@ -49,7 +50,7 @@ func (c client) Mutation(ctx context.Context) *Mutation {
 // Mutation stages changes on this transaction without committing it.
 func (t *txnOps) Mutation() *Mutation {
 	return &Mutation{send: func(mu *api.Mutation) error {
-		if err := t.err(); err != nil {
+		if err := t.Err(); err != nil {
 			return err
 		}
 		_, err := t.txn.Txn().Mutate(t.ctx, mu)
@@ -59,7 +60,7 @@ func (t *txnOps) Mutation() *Mutation {
 
 // Set assigns a non-null JSON scalar to predicate.
 func (p *Mutation) Set(predicate string, value any) *Mutation {
-	scalar, err := patchScalar(value)
+	scalar, err := mutationScalar(value)
 	if err != nil {
 		p.err = fmt.Errorf("set %q: %w", predicate, err)
 		return p
@@ -72,7 +73,7 @@ func (p *Mutation) Set(predicate string, value any) *Mutation {
 }
 
 // Dgraph's JSON parser treats some strings as vectors or upsert expressions.
-func patchScalar(value any) (*api.Value, error) {
+func mutationScalar(value any) (*api.Value, error) {
 	var source reflect.Value
 	seen := make(map[any]bool)
 	for current := value; current != nil; {
@@ -85,7 +86,7 @@ func patchScalar(value any) (*api.Value, error) {
 			break
 		}
 		if seen[current] {
-			return nil, fmt.Errorf("pointer cycle in patch value")
+			return nil, fmt.Errorf("pointer cycle in mutation value")
 		}
 		seen[current] = true
 		current = v.Elem().Interface()
@@ -125,7 +126,7 @@ func patchScalar(value any) (*api.Value, error) {
 // Delete unlinks the named targets. Without targets it clears the predicate.
 func (p *Mutation) Delete(predicate string, targetUIDs ...string) *Mutation {
 	if p.del == nil {
-		p.del = make(map[string][]patchTarget)
+		p.del = make(map[string][]mutationTarget)
 	}
 	if len(targetUIDs) == 0 {
 		p.del[predicate] = nil
@@ -138,7 +139,7 @@ func (p *Mutation) Delete(predicate string, targetUIDs ...string) *Mutation {
 			return p
 		}
 		if !exists || targets != nil {
-			targets = append(targets, patchTarget{UID: uid})
+			targets = append(targets, mutationTarget{UID: uid})
 		}
 	}
 	p.del[predicate] = targets
@@ -162,7 +163,7 @@ func (p *Mutation) ApplyTo(uids ...string) error {
 		}
 	}
 	for pred := range p.set {
-		if !validPatchPredicate(pred) {
+		if !validMutationPredicate(pred) {
 			return fmt.Errorf("invalid predicate %q", pred)
 		}
 		if _, ok := p.del[pred]; ok {
@@ -170,7 +171,7 @@ func (p *Mutation) ApplyTo(uids ...string) error {
 		}
 	}
 	for pred := range p.del {
-		if !validPatchPredicate(pred) {
+		if !validMutationPredicate(pred) {
 			return fmt.Errorf("invalid predicate %q", pred)
 		}
 	}
@@ -206,6 +207,10 @@ func (p *Mutation) ApplyTo(uids ...string) error {
 	return err
 }
 
-func validPatchPredicate(pred string) bool {
-	return isValidPredicateName(pred) && pred != "uid" && pred != "namespace" && pred != x.Star
+func validMutationPredicate(pred string) bool {
+	if len(pred) > math.MaxUint16 || !isValidPredicateName(pred) || pred == "uid" || pred == "namespace" || pred == x.Star {
+		return false
+	}
+	_, locked := x.ReservedPredicateValueLock(pred)
+	return !locked && !x.IsOtherReservedPredicate(pred)
 }

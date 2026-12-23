@@ -44,19 +44,12 @@ const (
 // change the result shape and transition to *RawQuery; terminal methods
 // (Node, Nodes, FetchNode, FetchNodes, IterNodes) execute the query and decode typed results.
 //
-// A Query is single-use. Builder methods mutate the underlying query in place
-// and return the same *Query, so a Query value should be built as one chain
-// and handed to a single terminal. It is not safe to save a Query to a
-// variable and branch it into independent queries: every branch shares — and
-// keeps mutating — the same underlying query.
+// Builder methods modify the same query in place. Start a new query for each
+// independent chain. The last call to First, Offset, After, Cascade, Name,
+// RootFunc, or Vars wins. Filter, OrderAsc, OrderDesc, and WhereEdge accumulate.
+// Filter combines its expressions with AND (see CombinedFilter and OrGroup).
 //
-// Repeated builder calls do not all behave the same way. First, Offset, After,
-// Cascade, Name, RootFunc, and Vars overwrite: the last call wins. Filter,
-// OrderAsc, OrderDesc, and WhereEdge accumulate: each call adds to the query.
-// Accumulated Filter fragments AND together (see CombinedFilter, OrGroup).
-//
-// First and Offset additionally record the bounds that IterNodes pages
-// within — a First caps the rows it streams, an Offset is its start.
+// IterNodes starts at Offset. First(n) limits it to n rows when n is positive.
 type Query[T any] struct {
 	q       *dgman.Query
 	conn    dgdao.ClientCore // runs the WhereEdge pre-pass; set by Client.Query
@@ -101,6 +94,18 @@ type filterFrag struct {
 // Where<Edge>By combinators.
 func NewDetachedQuery[T any]() *Query[T] {
 	return &Query[T]{}
+}
+
+func (qb *Query[T]) setupErr() error {
+	if qb.q != nil {
+		return nil
+	}
+	if bound, ok := qb.conn.(txnCore); ok {
+		if err := bound.tx.Err(); err != nil {
+			return err
+		}
+	}
+	return ErrDetachedQuery
 }
 
 // Filter adds a dgraph @filter expression. params bind to placeholders.
@@ -184,13 +189,17 @@ func (qb *Query[T]) OrGroup(subs ...*Query[T]) *Query[T] {
 
 // OrderAsc orders results ascending by clause.
 func (qb *Query[T]) OrderAsc(clause string) *Query[T] {
-	qb.q.OrderAsc(clause)
+	if qb.q != nil {
+		qb.q.OrderAsc(clause)
+	}
 	return qb
 }
 
 // OrderDesc orders results descending by clause.
 func (qb *Query[T]) OrderDesc(clause string) *Query[T] {
-	qb.q.OrderDesc(clause)
+	if qb.q != nil {
+		qb.q.OrderDesc(clause)
+	}
 	return qb
 }
 
@@ -206,19 +215,25 @@ func (qb *Query[T]) First(n int) *Query[T] {
 // Offset skips the first n results.
 func (qb *Query[T]) Offset(n int) *Query[T] {
 	qb.offset = n
-	qb.q.Offset(n)
+	if qb.q != nil {
+		qb.q.Offset(n)
+	}
 	return qb
 }
 
 // After returns results with UID greater than uid (cursor pagination).
 func (qb *Query[T]) After(uid string) *Query[T] {
-	qb.q.After(uid)
+	if qb.q != nil {
+		qb.q.After(uid)
+	}
 	return qb
 }
 
 // Cascade drops nodes missing any of the given predicates (all, if none given).
 func (qb *Query[T]) Cascade(predicates ...string) *Query[T] {
-	qb.q.Cascade(predicates...)
+	if qb.q != nil {
+		qb.q.Cascade(predicates...)
+	}
 	return qb
 }
 
@@ -227,7 +242,9 @@ func (qb *Query[T]) Cascade(predicates ...string) *Query[T] {
 // eq(name, "Alice") or has(email). Repeated calls overwrite.
 func (qb *Query[T]) RootFunc(rootFunc string) *Query[T] {
 	qb.customRootExpr = rootFunc
-	qb.q.RootFunc(rootFunc)
+	if qb.q != nil {
+		qb.q.RootFunc(rootFunc)
+	}
 	return qb
 }
 
@@ -235,7 +252,9 @@ func (qb *Query[T]) RootFunc(rootFunc string) *Query[T] {
 // to both generate and decode the query, so a renamed block still decodes
 // into []T. Repeated calls overwrite.
 func (qb *Query[T]) Name(queryName string) *Query[T] {
-	qb.q.Name(queryName)
+	if qb.q != nil {
+		qb.q.Name(queryName)
+	}
 	return qb
 }
 
@@ -246,7 +265,9 @@ func (qb *Query[T]) Name(queryName string) *Query[T] {
 func (qb *Query[T]) Vars(funcDef string, vars map[string]string) *Query[T] {
 	qb.varsFuncDef = funcDef
 	qb.varsMap = vars
-	qb.q.Vars(funcDef, vars)
+	if qb.q != nil {
+		qb.q.Vars(funcDef, vars)
+	}
 	return qb
 }
 
@@ -290,24 +311,21 @@ func (qb *Query[T]) WhereAllOfText(predicate, term string) *Query[T] {
 // cannot do, so As transitions out of the typed query: it returns a *RawQuery,
 // which exposes no node terminal.
 func (qb *Query[T]) As(varName string) *RawQuery {
-	qb.q.As(varName)
-	return &RawQuery{q: qb.q}
+	return (&RawQuery{q: qb.q}).As(varName)
 }
 
 // Var marks the query block as a dgraph var block. A var block computes query
 // variables and returns no data of its own, so Var transitions out of the
 // typed query: it returns a *RawQuery, which exposes no node terminal.
 func (qb *Query[T]) Var() *RawQuery {
-	qb.q.Var()
-	return &RawQuery{q: qb.q}
+	return (&RawQuery{q: qb.q}).Var()
 }
 
 // GroupBy adds an @groupby(predicate) aggregation. A grouped query returns
 // aggregation groups rather than a slice of T, so GroupBy transitions out of
 // the typed query: it returns a *RawQuery, which exposes no node terminal.
 func (qb *Query[T]) GroupBy(predicate string) *RawQuery {
-	qb.q.GroupBy(predicate)
-	return &RawQuery{q: qb.q}
+	return (&RawQuery{q: qb.q}).GroupBy(predicate)
 }
 
 // Nodes replaces the records in dst, retaining its capacity when possible.
@@ -329,8 +347,8 @@ func (qb *Query[T]) Nodes(dst *[]T) error {
 
 // FetchNodes returns all matching records.
 func (qb *Query[T]) FetchNodes() (out []T, err error) {
-	if qb.q == nil {
-		return nil, ErrDetachedQuery
+	if err := qb.setupErr(); err != nil {
+		return nil, err
 	}
 	if err := qb.ctx.Err(); err != nil {
 		return nil, err
@@ -361,8 +379,8 @@ func (qb *Query[T]) Node(dst ...*T) error {
 
 // FetchNode returns the first matching record or dgdao.ErrNotFound.
 func (qb *Query[T]) FetchNode() (*T, error) {
-	if qb.q == nil {
-		return nil, ErrDetachedQuery
+	if err := qb.setupErr(); err != nil {
+		return nil, err
 	}
 	qb.q.First(1)
 	defer qb.q.First(qb.limit)
@@ -381,8 +399,7 @@ func (qb *Query[T]) FetchNode() (*T, error) {
 //
 // IterNodes is a terminal operation: it drives Offset/First internally as it
 // pages and leaves the builder spent — do not call another terminal on the
-// same Query afterward. A First set on the query caps the total number of
-// rows streamed; an Offset is the starting point.
+// same Query afterward.
 //
 // With no WhereEdge constraints, every page executes against one read-only
 // transaction, so the iteration reads a single consistent snapshot: a
@@ -392,8 +409,8 @@ func (qb *Query[T]) FetchNode() (*T, error) {
 // fresh snapshot. On error it yields a final (nil, err) and stops.
 func (qb *Query[T]) IterNodes() iter.Seq2[*T, error] {
 	return func(yield func(*T, error) bool) {
-		if qb.q == nil {
-			yield(nil, ErrDetachedQuery)
+		if err := qb.setupErr(); err != nil {
+			yield(nil, err)
 			return
 		}
 		_, span := currentTracer().StartSpan(qb.ctx, "query", entityName[T]())
@@ -451,7 +468,9 @@ func (qb *Query[T]) Raw() *dgman.Query {
 // UID roots the query at a specific node UID. Results still decode into []T.
 func (qb *Query[T]) UID(uid string) *Query[T] {
 	qb.customRootExpr = "uid(" + uid + ")"
-	qb.q.UID(uid)
+	if qb.q != nil {
+		qb.q.UID(uid)
+	}
 	return qb
 }
 
@@ -459,7 +478,9 @@ func (qb *Query[T]) UID(uid string) *Query[T] {
 // default maxEdgeTraversal. Use a small depth to stay under Dgraph's 4MB gRPC
 // limit on highly-connected entities.
 func (qb *Query[T]) All(depth int) *Query[T] {
-	qb.q.All(depth)
+	if qb.q != nil {
+		qb.q.All(depth)
+	}
 	return qb
 }
 
@@ -467,8 +488,8 @@ func (qb *Query[T]) All(depth int) *Query[T] {
 // with the total count (useful for pagination totals). Like Nodes, it runs the
 // WhereEdge pre-pass first when edge constraints are present.
 func (qb *Query[T]) NodesAndCount() (out []T, count int, err error) {
-	if qb.q == nil {
-		return nil, 0, ErrDetachedQuery
+	if err := qb.setupErr(); err != nil {
+		return nil, 0, err
 	}
 	if err := qb.ctx.Err(); err != nil {
 		return nil, 0, err
@@ -488,6 +509,9 @@ func (qb *Query[T]) NodesAndCount() (out []T, count int, err error) {
 // String renders the generated DQL without executing it. WhereEdge constraints
 // are not reflected — they are resolved only when a terminal runs.
 func (qb *Query[T]) String() string {
+	if qb.q == nil {
+		return ""
+	}
 	return qb.q.String()
 }
 
@@ -503,6 +527,9 @@ func (qb *Query[T]) String() string {
 // carries no unresolved variables. WhereEdge constraints are not formatted —
 // they require a runtime pre-pass and would produce no useful output here.
 func (qb *Query[T]) FormatBlock(name string) (string, error) {
+	if err := qb.setupErr(); err != nil {
+		return "", err
+	}
 	if len(qb.edges) != 0 {
 		return "", fmt.Errorf("typed: FormatBlock cannot render a Query carrying WhereEdge constraints")
 	}
@@ -530,24 +557,33 @@ func (r *RawQuery) Raw() *dgman.Query {
 
 // String returns the generated DQL.
 func (r *RawQuery) String() string {
+	if r.q == nil {
+		return ""
+	}
 	return r.q.String()
 }
 
 // As names the block as a dgraph query variable. See Query.As.
 func (r *RawQuery) As(varName string) *RawQuery {
-	r.q.As(varName)
+	if r.q != nil {
+		r.q.As(varName)
+	}
 	return r
 }
 
 // Var marks the block as a dgraph var block. See Query.Var.
 func (r *RawQuery) Var() *RawQuery {
-	r.q.Var()
+	if r.q != nil {
+		r.q.Var()
+	}
 	return r
 }
 
 // GroupBy adds an @groupby(predicate) aggregation. See Query.GroupBy.
 func (r *RawQuery) GroupBy(predicate string) *RawQuery {
-	r.q.GroupBy(predicate)
+	if r.q != nil {
+		r.q.GroupBy(predicate)
+	}
 	return r
 }
 

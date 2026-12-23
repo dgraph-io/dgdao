@@ -8,6 +8,7 @@ package dgdao_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dgraph-io/dgdao"
@@ -58,6 +59,13 @@ func TestMutation(t *testing.T) {
 		"in_course":[{"uid":%q}]}]}`, keep), read())
 }
 
+func TestMutationInvalidPredicates(t *testing.T) {
+	for _, pred := range []string{"dgraph.graphql.schema", strings.Repeat("a", 65536)} {
+		require.ErrorContains(t, new(dgdao.Mutation).Set(pred, "x").ApplyTo("0x1"), "invalid predicate")
+		require.ErrorContains(t, new(dgdao.Mutation).Delete(pred).ApplyTo("0x1"), "invalid predicate")
+	}
+}
+
 func TestMutationValidation(t *testing.T) {
 	client, cleanup := CreateTestClient(t, dgtest.URI(t))
 	defer cleanup()
@@ -72,10 +80,10 @@ func TestMutationValidation(t *testing.T) {
 	for _, uids := range [][]string{nil, {""}, {"_:node"}} {
 		require.Error(t, client.Mutation(ctx).Delete("name").ApplyTo(uids...))
 	}
-	for name, patch := range map[string]*dgdao.Mutation{
+	for name, mutation := range map[string]*dgdao.Mutation{
 		"zero value": (&dgdao.Mutation{}).Set("name", "X").Delete("role").Delete("friends", "0x2"),
 
-		"empty patch":       client.Mutation(ctx),
+		"empty mutation":    client.Mutation(ctx),
 		"invalid predicate": client.Mutation(ctx).Delete("*"),
 		"wildcard delete":   client.Mutation(ctx).Delete("_STAR_ALL"),
 		"wildcard edge":     client.Mutation(ctx).Delete("_STAR_ALL", "0x2"),
@@ -91,7 +99,7 @@ func TestMutationValidation(t *testing.T) {
 		"conflict":          client.Mutation(ctx).Set("name", "X").Delete("name"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Error(t, patch.ApplyTo("0x1"))
+			require.Error(t, mutation.ApplyTo("0x1"))
 		})
 	}
 }
@@ -244,6 +252,10 @@ func TestMutationRequest(t *testing.T) {
 	require.Error(t, db.Mutation(ctx).Delete("related", "bad").ApplyTo(a.UID))
 	require.Error(t, db.Mutation(ctx).ApplyTo(a.UID))
 	require.Error(t, db.Mutation(ctx).Set("note", "x").Delete("note").ApplyTo(a.UID))
+	for _, pred := range []string{"dgraph.graphql.schema", strings.Repeat("a", 65536)} {
+		require.Error(t, db.Mutation(ctx).Set(pred, "x").ApplyTo(a.UID))
+		require.Error(t, db.Mutation(ctx).Delete(pred).ApplyTo(a.UID))
+	}
 	require.Empty(t, writes)
 	require.NoError(t, m.ApplyTo(a.UID, b.UID))
 	require.Len(t, writes, 1)

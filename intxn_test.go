@@ -49,7 +49,7 @@ func TestInTxn_WritesStageAndCommit(t *testing.T) {
 			// A chain of writes with no interleaved read, staged on the transaction.
 			ins := &txnDoc{Name: "ins", Note: "note-1"}
 			require.NoError(t, sc.Mutate(ins))
-			require.NotEmpty(t, ins.UID, "Insert should populate the UID")
+			require.NotEmpty(t, ins.UID, "Mutate should populate the UID")
 
 			ins.Note = "note-2"
 			require.NoError(t, sc.Mutate(ins))
@@ -65,7 +65,7 @@ func TestInTxn_WritesStageAndCommit(t *testing.T) {
 			// A fresh client read reflects every staged op after commit.
 			var gotIns txnDoc
 			require.NoError(t, client.Get(ctx, &gotIns, ins.UID))
-			require.Equal(t, "note-2", gotIns.Note, "committed Insert+Update should persist")
+			require.Equal(t, "note-2", gotIns.Note, "both committed writes should persist")
 
 			var ups []txnDoc
 			require.NoError(t, client.Query(ctx, txnDoc{}).Filter(`eq(name, "ups")`).Nodes(&ups))
@@ -73,7 +73,7 @@ func TestInTxn_WritesStageAndCommit(t *testing.T) {
 
 			var victims []txnDoc
 			require.NoError(t, client.Query(ctx, txnDoc{}).Filter(`eq(name, "victim")`).Nodes(&victims))
-			require.Empty(t, victims, "committed Delete should remove the node")
+			require.Empty(t, victims, "committed DeleteNode should remove the node")
 		})
 	}
 }
@@ -210,14 +210,14 @@ func TestInTxn_GetOrInsert(t *testing.T) {
 			fresh := &txnDoc{Name: "fresh", Note: "brand-new"}
 			loaded, err := sc.GetOrInsert(fresh)
 			require.NoError(t, err)
-			require.False(t, loaded, "GetOrInsert of an absent key must store, not load")
+			require.False(t, loaded, "GetOrMutate on an absent key must store, not load")
 			require.NotEmpty(t, fresh.UID)
 
 			// Load path: a node named "existing" already exists.
 			dup := &txnDoc{Name: "existing", Note: "ignored"}
 			loaded, err = sc.GetOrInsert(dup)
 			require.NoError(t, err)
-			require.True(t, loaded, "GetOrInsert of a present key must load, not store")
+			require.True(t, loaded, "GetOrMutate on a present key must load, not store")
 			require.Equal(t, "original", dup.Note, "loaded obj must be hydrated from the stored node")
 
 			require.NoError(t, txn.Commit())
@@ -323,7 +323,7 @@ func TestInTxn_PackageLevelConstructor(t *testing.T) {
 
 			doc := &txnDoc{Name: "pkg-ctor", Note: "n"}
 			require.NoError(t, sc.Mutate(doc))
-			require.NotEmpty(t, doc.UID, "Insert should populate the UID")
+			require.NotEmpty(t, doc.UID, "Mutate should populate the UID")
 			require.NoError(t, txn.Commit())
 
 			var got txnDoc

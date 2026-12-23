@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+host=${DOCKER_HOST:-}
+if [[ -z $host || -n ${DOCKER_CONTEXT:-} ]]; then
+    host=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+fi
+if [[ $host != unix:///* ]]; then
+    echo "Integration tests require a local Docker daemon (Unix socket)" >&2
+    exit 1
+fi
+unset DOCKER_CONTEXT
+export DOCKER_HOST="$host"
+
 dir=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 DGDAO_TEST_PROJECT="dgdao-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"

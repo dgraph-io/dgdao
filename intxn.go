@@ -16,7 +16,8 @@ import (
 // ClientTxn borrows the transaction without exposing Commit or Discard.
 type ClientTxn struct{ *txnOps }
 
-// InTxn binds operations to tx. A nil transaction reports an error on use.
+// InTxn borrows tx. If tx is nil or setup failed, untyped Query returns nil.
+// Check Err before chaining calls on the returned dgman query.
 func InTxn(tx *Txn) *ClientTxn {
 	if tx == nil {
 		return &ClientTxn{&txnOps{ctx: context.Background(), initErr: errors.New("InTxn: nil Txn")}}
@@ -38,7 +39,7 @@ func (t *txnOps) Upsert(obj any, predicates ...string) error {
 
 // GetOrInsert loads a matching record or stages a new one.
 func (t *txnOps) GetOrInsert(obj any, predicates ...string) (loaded bool, err error) {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return false, err
 	}
 	obj = AsRecord(obj)
@@ -66,7 +67,7 @@ func (t *txnOps) GetOrInsert(obj any, predicates ...string) (loaded bool, err er
 
 // GetAndDelete reads and stages deletion of a matching record. The owner handles commit conflicts.
 func (t *txnOps) GetAndDelete(obj any, key any, predicates ...string) (loaded bool, err error) {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return false, err
 	}
 	obj = AsRecord(obj)
@@ -114,14 +115,11 @@ func (t *txnOps) GetAndDelete(obj any, key any, predicates ...string) (loaded bo
 }
 
 func (t *txnOps) stage(obj any, write func(any) ([]string, error)) error {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return err
 	}
 	obj = AsRecord(obj)
-	if err := t.c.applyDefaults(t.ctx, obj); err != nil {
-		return err
-	}
-	if err := t.c.validateStruct(t.ctx, obj); err != nil {
+	if _, err := t.c.prepareWrite(t.ctx, obj); err != nil {
 		return err
 	}
 	if _, err := write(obj); err != nil {

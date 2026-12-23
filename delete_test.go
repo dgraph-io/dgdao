@@ -8,16 +8,13 @@ package dgdao_test
 import (
 	"context"
 	"fmt"
-	"log"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/dgraph-io/dgo/v250/protos/api"
 	"github.com/stretchr/testify/require"
 )
 
-func TestClientDelete(t *testing.T) {
+func TestClientDeleteNode(t *testing.T) {
 
 	testCases := testURICases(t)
 
@@ -26,7 +23,7 @@ func TestClientDelete(t *testing.T) {
 		for i := range 10 {
 			entities = append(entities, &TestEntity{
 				Name:        fmt.Sprintf("Test Entity %d", i),
-				Description: fmt.Sprintf("This is a test entity (%d) for the Update method", i),
+				Description: fmt.Sprintf("This is a test entity (%d) for DeleteNode", i),
 				CreatedAt:   time.Now(),
 			})
 		}
@@ -42,7 +39,7 @@ func TestClientDelete(t *testing.T) {
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entities[0].UID, "UID should be assigned")
 
 			// Get the UIDs of the first 5 entities
@@ -52,7 +49,7 @@ func TestClientDelete(t *testing.T) {
 			}
 
 			err = client.DeleteNode(ctx, uids...)
-			require.NoError(t, err, "Delete should succeed")
+			require.NoError(t, err, "DeleteNode should succeed")
 
 			var result []TestEntity
 			err = client.Query(ctx, TestEntity{}).Nodes(&result)
@@ -62,7 +59,7 @@ func TestClientDelete(t *testing.T) {
 	}
 }
 
-func TestDeletePredicate(t *testing.T) {
+func TestDeleteEdgeAcrossNodes(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -91,52 +88,17 @@ func TestDeletePredicate(t *testing.T) {
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			for _, entity := range entities {
 				require.NotEmpty(t, entity.UID, "UID should be assigned")
 			}
 
-			dgClient, cleanup, err := client.DgraphClient()
-			require.NoError(t, err)
-			defer cleanup()
-
-			const pred = "description"
-
-			// Delete the description predicate from all nodes that have it
-			// First query to find all entities with the predicate
-			queryEntities := `{
-				entities(func: has(` + pred + `)) {
-					uid
-				}
-			}`
-
-			_, err = dgClient.NewTxn().Query(ctx, queryEntities)
-			require.NoError(t, err, "Query should succeed")
-
-			// Parse the response to extract UIDs (in a real scenario, you'd parse JSON)
-			// For this test, we'll build delete mutations for all entities with the predicate
-			// Build delete mutation for all entities
-			var deleteMutations []string
+			tx := client.NewTxn(ctx)
+			defer tx.Discard()
 			for _, entity := range entities {
-				deleteMutations = append(deleteMutations, `<`+entity.UID+`> <`+pred+`> * .`)
+				require.NoError(t, tx.DeleteEdge(entity.UID, "description"))
 			}
-
-			// Combine all delete mutations into one
-			deleteMutation := strings.Join(deleteMutations, "\n")
-
-			req := &api.Request{
-				Mutations: []*api.Mutation{
-					{
-						DelNquads: []byte(deleteMutation),
-					},
-				},
-				CommitNow: true,
-			}
-
-			_, err = dgClient.NewTxn().Do(ctx, req)
-			if err != nil {
-				log.Fatalf("delete predicate data failed: %v", err)
-			}
+			require.NoError(t, tx.Commit())
 
 			// Verify all entities still exist but description predicate is gone
 			for i, originalEntity := range entities {

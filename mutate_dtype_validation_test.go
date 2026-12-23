@@ -26,7 +26,7 @@ type lockLikeNode struct {
 // TestMutateValidation_ResolvesDTypeName guards the AutoSchema-disabled mutation
 // path: it must resolve the type name from the DType tag (the same way schema
 // generation and getNodeType do), not from the raw Go struct name. Before the
-// fix, Insert rejected the row with "schema validation failed: database schema
+// fix, Mutate rejected the row with "schema validation failed: database schema
 // does not contain type lockLikeNode" even though the schema held the (correctly
 // named) "type DTypeMismatchType".
 func TestMutateValidation_ResolvesDTypeName(t *testing.T) {

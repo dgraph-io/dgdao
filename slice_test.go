@@ -39,9 +39,9 @@ type MovieWithPointerSlice struct {
 	DType []string `json:"dgraph.type,omitempty"`
 }
 
-// TestValueTypeSliceInsertAndQuery tests that []T (value-type slice) fields
+// TestValueTypeSliceMutateAndQuery tests that []T (value-type slice) fields
 // round-trip correctly through insert and query.
-func TestValueTypeSliceInsertAndQuery(t *testing.T) {
+func TestValueTypeSliceMutateAndQuery(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -61,7 +61,7 @@ func TestValueTypeSliceInsertAndQuery(t *testing.T) {
 			}
 
 			err := client.Mutate(ctx, &movie)
-			require.NoError(t, err, "Insert with []Genre should succeed")
+			require.NoError(t, err, "Mutate with []Genre should succeed")
 			require.NotEmpty(t, movie.UID, "Movie UID should be assigned")
 			// Verify that nested Genre UIDs were assigned
 			for i, g := range movie.Genres {
@@ -91,9 +91,9 @@ func TestValueTypeSliceInsertAndQuery(t *testing.T) {
 	}
 }
 
-// TestPointerTypeSliceInsertAndQuery tests that []*T (pointer-type slice) fields
+// TestPointerTypeSliceMutateAndQuery tests that []*T (pointer-type slice) fields
 // round-trip correctly through insert and query (baseline for comparison).
-func TestPointerTypeSliceInsertAndQuery(t *testing.T) {
+func TestPointerTypeSliceMutateAndQuery(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -113,7 +113,7 @@ func TestPointerTypeSliceInsertAndQuery(t *testing.T) {
 			}
 
 			err := client.Mutate(ctx, &movie)
-			require.NoError(t, err, "Insert with []*Genre should succeed")
+			require.NoError(t, err, "Mutate with []*Genre should succeed")
 			require.NotEmpty(t, movie.UID, "Movie UID should be assigned")
 			for i, g := range movie.Genres {
 				require.NotEmpty(t, g.UID, "Genre[%d] UID should be assigned", i)
@@ -164,7 +164,7 @@ func TestValueTypeSliceParity(t *testing.T) {
 				},
 			}
 			err := client.Mutate(ctx, &valueMovie)
-			require.NoError(t, err, "Insert with []Genre should succeed")
+			require.NoError(t, err, "Mutate with []Genre should succeed")
 			require.NotEmpty(t, valueMovie.UID)
 
 			// Insert via pointer-type slice
@@ -177,7 +177,7 @@ func TestValueTypeSliceParity(t *testing.T) {
 				},
 			}
 			err = client.Mutate(ctx, &ptrMovie)
-			require.NoError(t, err, "Insert with []*Genre should succeed")
+			require.NoError(t, err, "Mutate with []*Genre should succeed")
 			require.NotEmpty(t, ptrMovie.UID)
 
 			// Query back both
@@ -223,8 +223,8 @@ func TestValueTypeSliceParity(t *testing.T) {
 	}
 }
 
-// TestValueTypeSliceUpdate tests that updating a struct with []T slice works.
-func TestValueTypeSliceUpdate(t *testing.T) {
+// TestValueTypeSliceMutateExistingUID tests that updating a struct with []T slice works.
+func TestValueTypeSliceMutateExistingUID(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -242,13 +242,13 @@ func TestValueTypeSliceUpdate(t *testing.T) {
 				},
 			}
 			err := client.Mutate(ctx, &movie)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, movie.UID)
 
 			// Update: add a new genre
 			movie.Genres = append(movie.Genres, Genre{Name: "Adventure"})
 			err = client.Mutate(ctx, &movie)
-			require.NoError(t, err, "Update with additional genre should succeed")
+			require.NoError(t, err, "Mutate with additional genre should succeed")
 
 			// Verify the update
 			var updated MovieWithValueSlice
@@ -282,7 +282,7 @@ func TestValueTypeSliceEmpty(t *testing.T) {
 				Title: "No Genre Movie",
 			}
 			err := client.Mutate(ctx, &movie)
-			require.NoError(t, err, "Insert with nil genres should succeed")
+			require.NoError(t, err, "Mutate with nil genres should succeed")
 			require.NotEmpty(t, movie.UID)
 
 			// Query back

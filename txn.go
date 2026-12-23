@@ -28,7 +28,8 @@ type txnOps struct {
 	initErr error
 }
 
-func (t *txnOps) err() error {
+// Err reports a transaction setup error or cancellation of its context.
+func (t *txnOps) Err() error {
 	if t.initErr != nil {
 		return t.initErr
 	}
@@ -54,6 +55,7 @@ func (c client) NewTxn(ctx context.Context) *Txn {
 }
 
 // Query reads from the transaction, including its staged writes.
+// If setup failed, Query returns nil and Err reports the cause.
 func (t *txnOps) Query(model any) *dgman.Query {
 	if t.initErr != nil || t.txn == nil {
 		return nil
@@ -64,7 +66,7 @@ func (t *txnOps) Query(model any) *dgman.Query {
 
 // QueryRaw executes DQL with variables on the transaction.
 func (t *txnOps) QueryRaw(q string, vars map[string]string) ([]byte, error) {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return nil, err
 	}
 	resp, err := t.txn.Txn().QueryWithVars(t.ctx, q, vars)
@@ -76,7 +78,7 @@ func (t *txnOps) QueryRaw(q string, vars map[string]string) ([]byte, error) {
 
 // Get reads one record by UID.
 func (t *txnOps) Get(obj any, uid string) error {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return err
 	}
 	obj = AsRecord(obj)
@@ -90,7 +92,7 @@ func (t *txnOps) Get(obj any, uid string) error {
 // targetUIDs, every edge of that predicate is deleted; otherwise only the named
 // target edges are removed.
 func (t *Txn) DeleteEdge(uid, predicate string, targetUIDs ...string) error {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return err
 	}
 	return t.txn.DeleteEdge(uid, predicate, targetUIDs...)
@@ -99,7 +101,7 @@ func (t *Txn) DeleteEdge(uid, predicate string, targetUIDs ...string) error {
 // DeleteNode stages deletion of one or more nodes by UID, removing all of their
 // predicates.
 func (t *txnOps) DeleteNode(uids ...string) error {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return err
 	}
 	return t.txn.DeleteNode(uids...)
@@ -107,7 +109,7 @@ func (t *txnOps) DeleteNode(uids ...string) error {
 
 // DeleteQuery sends a conditional delete on the server and returns the pre-delete results.
 func (t *Txn) DeleteQuery(query *dgman.QueryBlock, params ...*dgman.DeleteParams) (dgman.DeleteQuery, error) {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		return dgman.DeleteQuery{}, err
 	}
 	if t.c.engine != nil {
@@ -127,7 +129,7 @@ func (t *Txn) DeleteQuery(query *dgman.QueryBlock, params ...*dgman.DeleteParams
 // Commit commits the transaction's staged mutations and returns the pooled
 // connection. After Commit the Txn must not be reused.
 func (t *Txn) Commit() error {
-	if err := t.err(); err != nil {
+	if err := t.Err(); err != nil {
 		t.Discard()
 		return err
 	}

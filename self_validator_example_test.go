@@ -14,7 +14,7 @@ import (
 
 // Event carries a cross-field rule that struct tags cannot express: End must
 // not precede Start. Implementing SelfValidator lets the type enforce that rule
-// itself; the client calls ValidateWith on Insert/Upsert/Update. ValidateWith
+// itself; the client calls ValidateWith on Mutate/Upsert. ValidateWith
 // also receives the configured StructValidator, so a type can run ordinary
 // tag-based validation first and then layer custom logic on top.
 type Event struct {

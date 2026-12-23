@@ -130,7 +130,7 @@ func TestHasEmbeddingTagDetection(t *testing.T) {
 		Description: "A small gadget",
 	}
 	err := client.Mutate(ctx, product)
-	require.NoError(t, err, "Insert with SimString field should succeed")
+	require.NoError(t, err, "Mutate with SimString field should succeed")
 	require.NotEmpty(t, product.UID, "UID should be populated after insert")
 
 	// Provider should have been called exactly once for the description field
@@ -138,7 +138,7 @@ func TestHasEmbeddingTagDetection(t *testing.T) {
 	require.Equal(t, "A small gadget", provider.callLog[0])
 }
 
-func TestInsertWithEmbedding(t *testing.T) {
+func TestMutateWithoutUIDWithEmbedding(t *testing.T) {
 	const dims = 5
 	provider := newMockProvider(dims)
 
@@ -176,7 +176,7 @@ func TestInsertWithEmbedding(t *testing.T) {
 	require.Equal(t, "Apple", fetched.Name)
 }
 
-func TestUpdateWithEmbedding(t *testing.T) {
+func TestMutateExistingUIDWithEmbedding(t *testing.T) {
 	const dims = 5
 	provider := newMockProvider(dims)
 	provider.register("original text", []float32{0.5, 0.5, 0.0, 0.0, 0.0})
@@ -203,8 +203,8 @@ func TestUpdateWithEmbedding(t *testing.T) {
 	require.Equal(t, "updated text", provider.callLog[1])
 }
 
-// TestPartialUpdatePreservesShadowVector is a regression test for the
-// omitempty-aware skip in injectShadowVectors. A partial Update of a struct
+// TestPartialMutationPreservesShadowVector is a regression test for the
+// omitempty-aware skip in injectShadowVectors. A partial write of a struct
 // that contains a SimString field (e.g. setting only UID + a non-SimString
 // field) must not delete the existing shadow vector. The primary predicate
 // is preserved by omitempty — Dgraph never sees the SimString in the mutation
@@ -213,10 +213,10 @@ func TestUpdateWithEmbedding(t *testing.T) {
 // Real-world failure that motivated this test: codebase-graph's indexer
 // upserts a Function with its doc comment in pass A, then issues a partial
 // `cli.Mutate(&Function{UID, Calls})` in pass B to add CALLS edges. Without
-// the omitempty skip, every pass-B Update silently wiped the doc-comment
+// the omitempty skip, every pass-B write silently wiped the doc-comment
 // vector written in pass A, leaving the shadow predicate sparse and breaking
 // similarity ranking once `similar_to`'s k saturated the candidate count.
-func TestPartialUpdatePreservesShadowVector(t *testing.T) {
+func TestPartialMutationPreservesShadowVector(t *testing.T) {
 	const dims = 4
 	provider := newMockProvider(dims)
 	origVec := []float32{1.0, 0.0, 0.0, 0.0}
@@ -229,7 +229,7 @@ func TestPartialUpdatePreservesShadowVector(t *testing.T) {
 	p := &embeddableProduct{Name: "Thing", Description: "the original description"}
 	require.NoError(t, client.Mutate(ctx, p))
 	require.NotEmpty(t, p.UID)
-	require.Len(t, provider.callLog, 1, "Insert should embed once")
+	require.Len(t, provider.callLog, 1, "Mutate should embed once")
 
 	findByOrigVec := func(t *testing.T) string {
 		t.Helper()
@@ -243,22 +243,22 @@ func TestPartialUpdatePreservesShadowVector(t *testing.T) {
 		return result.UID
 	}
 
-	// Sanity: shadow vec is reachable after Insert.
+	// Sanity: shadow vec is reachable after creation.
 	require.Equal(t, p.UID, findByOrigVec(t),
-		"shadow vec should be present after Insert")
+		"shadow vec should be present after creation")
 
-	// Partial Update: only UID + a non-SimString field. Description is the
+	// Partial write: only UID + a non-SimString field. Description is the
 	// zero value and is omitted from the mutation by omitempty — the primary
 	// predicate is preserved, and the shadow vec must be too.
 	require.NoError(t, client.Mutate(ctx, &embeddableProduct{UID: p.UID, Name: "Thing v2"}))
 
 	// Provider must NOT be re-invoked — there's nothing to embed.
 	require.Len(t, provider.callLog, 1,
-		"partial Update must not re-embed when SimString is unset")
+		"partial write must not re-embed when SimString is unset")
 
 	// Shadow vec must survive the partial update — this is the regression assertion.
 	require.Equal(t, p.UID, findByOrigVec(t),
-		"shadow vec must survive partial Update of unrelated fields")
+		"shadow vec must survive partial write of unrelated fields")
 }
 
 func TestSimilarToQuery(t *testing.T) {
@@ -386,7 +386,7 @@ func TestCustomMetricEmbedding(t *testing.T) {
 }
 
 func TestNoProviderNoEmbedding(t *testing.T) {
-	// Client without embedding provider: Insert should still work normally for SimString fields
+	// Client without embedding provider: Mutate should still work normally for SimString fields
 	uri := dgtest.URI(t)
 	client, err := dg.NewClient(uri, dg.WithAutoSchema(true))
 	require.NoError(t, err)
@@ -403,7 +403,7 @@ func TestNoProviderNoEmbedding(t *testing.T) {
 		Description: "plain text no embedding",
 	}
 	err = client.Mutate(ctx, product)
-	require.NoError(t, err, "Insert should succeed even without an EmbeddingProvider")
+	require.NoError(t, err, "Mutate should succeed even without an EmbeddingProvider")
 	require.NotEmpty(t, product.UID)
 }
 
@@ -596,7 +596,7 @@ func TestOllamaIntegration(t *testing.T) {
 	}
 
 	err = client.Mutate(ctx, products)
-	require.NoError(t, err, "Insert corpus should succeed")
+	require.NoError(t, err, "Mutate corpus should succeed")
 	for _, p := range products {
 		require.NotEmpty(t, p.UID, "Each product should have a UID: %s", p.Name)
 	}
@@ -629,7 +629,7 @@ func TestOllamaIntegration(t *testing.T) {
 	trailRunner := products[0]
 	trailRunner.Description = "Rugged trail running shoe with rock plate and waterproof membrane for muddy conditions"
 	err = client.Mutate(ctx, trailRunner)
-	require.NoError(t, err, "Update should succeed")
+	require.NoError(t, err, "Mutate should succeed")
 
 	// Re-query with the updated semantics — still expects a trail running shoe
 	var updatedResult sportingGoodsProduct

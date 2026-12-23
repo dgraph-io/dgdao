@@ -18,7 +18,7 @@ import (
 	"github.com/dgraph-io/dgdao"
 )
 
-// TestEntity is a test struct used for Insert tests
+// TestEntity is a test struct used for Mutate tests
 type TestEntity struct {
 	UID         string    `json:"uid,omitempty"`
 	Name        string    `json:"name,omitempty" dgraph:"index=term,exact unique"`
@@ -27,7 +27,7 @@ type TestEntity struct {
 	DType       []string  `json:"dgraph.type,omitempty"`
 }
 
-func TestClientInsert(t *testing.T) {
+func TestMutateCreatesNode(t *testing.T) {
 
 	testCases := testURICases(t)
 
@@ -38,29 +38,29 @@ func TestClientInsert(t *testing.T) {
 
 			entity := TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Insert method",
+				Description: "This is a test entity for the Mutate method",
 				CreatedAt:   time.Now(),
 			}
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
 			err = client.Get(ctx, &entity, uid)
 			require.NoError(t, err, "Get should succeed")
 			require.Equal(t, entity.Name, "Test Entity", "Name should match")
-			require.Equal(t, entity.Description, "This is a test entity for the Insert method", "Description should match")
+			require.Equal(t, entity.Description, "This is a test entity for the Mutate method", "Description should match")
 
 			// Try to insert the same entity again, should fail due to unique constraint
 			entity = TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Insert method 2",
+				Description: "This is a test entity for the Mutate method 2",
 				CreatedAt:   time.Now(),
 			}
 			err = client.Mutate(ctx, &entity)
-			require.Error(t, err, "Insert should fail")
+			require.Error(t, err, "Mutate should fail")
 			if strings.HasPrefix(tc.uri, "file://") {
 				var uniqueErr *dgdao.UniqueError
 				require.True(t, errors.As(err, &uniqueErr), "Error should be a UniqueError")
@@ -83,7 +83,7 @@ type OuterTestEntity struct {
 	DType []string `json:"dgraph.type,omitempty"`
 }
 
-func TestEmbeddedInsert(t *testing.T) {
+func TestMutateCreatesEmbeddedNode(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -96,14 +96,14 @@ func TestEmbeddedInsert(t *testing.T) {
 				Name: "Test Outer Entity",
 				Entity: &TestEntity{
 					Name:        "Test Inner Entity",
-					Description: "This is a test entity for the Insert method",
+					Description: "This is a test entity for the Mutate method",
 					CreatedAt:   timestamp,
 				},
 			}
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
@@ -112,7 +112,7 @@ func TestEmbeddedInsert(t *testing.T) {
 			require.NoError(t, err, "Get should succeed")
 			require.Equal(t, "Test Outer Entity", entity.Name, "Name should match")
 			require.Equal(t, "Test Inner Entity", entity.Entity.Name, "Entity.Name should match")
-			require.Equal(t, "This is a test entity for the Insert method",
+			require.Equal(t, "This is a test entity for the Mutate method",
 				entity.Entity.Description, "Entity.Description should match")
 			require.Equal(t, timestamp, entity.Entity.CreatedAt, "Entity.CreatedAt should match")
 		})
@@ -177,7 +177,7 @@ func TestEmbeddedUniqueConstraintViolation(t *testing.T) {
 	}
 }
 
-func TestClientInsertMultipleEntities(t *testing.T) {
+func TestMutateCreatesMultipleEntities(t *testing.T) {
 
 	testCases := testURICases(t)
 
@@ -202,7 +202,7 @@ func TestClientInsertMultipleEntities(t *testing.T) {
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			var result []TestEntity
 			err = client.Query(ctx, TestEntity{}).OrderDesc("createdAt").First(1).Nodes(&result)
@@ -265,7 +265,7 @@ func TestDepthQuery(t *testing.T) {
 			ctx := context.Background()
 			person := createPerson()
 			err := client.Mutate(ctx, &person)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			var result []Person
 			err = client.Query(ctx, Person{}).Filter(`eq(name, "Alice")`).Nodes(&result)
@@ -307,7 +307,7 @@ func verifyPersonStructure(t *testing.T, expected *Person, actual *Person) {
 	}
 }
 
-func TestClientInsertMultipleEntitiesWithEmbeddedStructs(t *testing.T) {
+func TestMutateCreatesMultipleEntitiesWithEmbeddedStructs(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -347,7 +347,7 @@ func TestClientInsertMultipleEntitiesWithEmbeddedStructs(t *testing.T) {
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			// Verify all entities got UIDs assigned
 			for i, entity := range entities {

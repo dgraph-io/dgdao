@@ -97,7 +97,7 @@ func TestMultiQueryExecuteReturnsPerBlockResults(t *testing.T) {
 		{Name: "bolt", Qty: 10},
 	} {
 		if err := c.Mutate(ctx, w); err != nil {
-			t.Fatalf("Add %s: %v", w.Name, err)
+			t.Fatalf("Mutate %s: %v", w.Name, err)
 		}
 	}
 
@@ -153,7 +153,7 @@ func TestMultiQueryExecuteRemapsPredicateKeys(t *testing.T) {
 		{Name: "beta", Qty: 2},
 	} {
 		if err := c.Mutate(ctx, w); err != nil {
-			t.Fatalf("Add %s: %v", w.Name, err)
+			t.Fatalf("Mutate %s: %v", w.Name, err)
 		}
 	}
 
@@ -199,7 +199,7 @@ func TestMultiQueryExecuteRemapsNestedPredicateKeys(t *testing.T) {
 
 	p := &nestedParent{Name: "root", Children: []*nestedChild{{Label: "leaf"}}}
 	if err := c.Mutate(ctx, p); err != nil {
-		t.Fatalf("Add: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	mq := typed.NewMultiQuery[nestedParent](conn)

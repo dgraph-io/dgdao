@@ -65,7 +65,7 @@ func main() {
     if err != nil {
         panic(err)
     }
-    fmt.Println("Insert successful, entity UID:", entity.UID)
+    fmt.Println("Created entity with UID", entity.UID)
 
     // Query the entity
     var result TestEntity
@@ -475,7 +475,8 @@ fmt.Println("Created user with UID:", user.UID)
 
 ### Upserting Data
 
-Without a UID, `Upsert` reuses the UID of the matching key or creates a node.
+Without a UID, `Upsert` reuses the UID of the node that matches the upsert predicates.
+If no node matches, it creates one.
 With a UID, it writes to that node. A unique key owned by another node causes a conflict.
 
 ```go
@@ -512,8 +513,10 @@ if err := client.Mutate(ctx, &user); err != nil {
 
 ### Updating Data
 
-`Mutate` assigns a UID when the record has none. With a UID it writes only the supplied
-predicates. Omitted fields retain their values. A UID does not imply that a node exists.
+`Mutate` assigns a UID when the record has none. With a UID, it writes the predicates
+in the encoded record without checking whether the node exists. Fields omitted from the
+encoding, for example by `omitempty`, retain their stored values. An encoded zero value
+overwrites the stored value.
 
 ```go
 ctx := context.Background()
@@ -742,8 +745,10 @@ if err := change.ApplyTo(firstUID, secondUID); err != nil {
 }
 ```
 
-`Delete("pets", petUID)` removes one link and leaves the pet intact. `Delete("pets")` removes
-all links. `Set("nickname", "")` stores an empty string. `Delete("nickname")` clears the value.
+`Delete("pets", petUID)` removes the edge to that pet. `Delete("pets")` removes
+all outgoing `pets` edges. Both preserve the pet nodes.
+
+`Set("nickname", "")` stores an empty string. `Delete("nickname")` clears the value.
 
 ## Transactions
 
@@ -772,6 +777,9 @@ the pre-delete values, then check the scan error before committing.
 They use its context for defaults, validation, reads and writes. The owner commits or discards.
 
 ```go
+tx := client.NewTxn(ctx)
+defer tx.Discard()
+
 users := typed.NewClient[User](client).InTxn(tx)
 matched, err := users.Query().WhereEdge("pets", `eq(name, $1)`, "Fido").FetchNodes()
 if err != nil {
@@ -782,6 +790,7 @@ for _, user := range matched {
         return err
     }
 }
+return tx.Commit()
 ```
 
 ## Retrying Aborted Transactions
@@ -803,7 +812,7 @@ err := client.WithRetry(ctx, dgdao.DefaultRetryPolicy, func() error {
     return client.Mutate(ctx, &user)
 })
 if err != nil {
-    log.Fatalf("Insert failed after retries: %v", err)
+    log.Fatalf("Mutate failed after retries: %v", err)
 }
 ```
 
@@ -1082,10 +1091,9 @@ With AutoSchema enabled, dgdao will:
 
 This is particularly useful during development when your schema is evolving frequently.
 
-Special note regarding changing/deleting fields: removing a field from a struct WILL NOT remove the
-field and any associated data from the database. See the `TestDeletePredicate` in `delete_test.go`
-for an example of how to delete a predicate(field) from all nodes that have it. Similarly, changing
-the type of a field will not convert existing data to the new type.
+Removing a struct field leaves the predicate and its data in Dgraph. Changing its type
+leaves existing values unchanged. See [TestDeleteEdgeAcrossNodes](./delete_test.go)
+for an example of clearing a predicate on several nodes.
 
 ### Schema Operations
 
@@ -1285,8 +1293,9 @@ Run `make deps` to check Go, Docker and Compose and download Go modules. To inst
 run `make setup`. Linux package installation requires sudo.
 
 - `make check` builds and vets all packages and runs embedded race tests without Docker.
-- `make test-integration BENCHMARK_DURATION=30s` runs the full suite. Start Docker first.
-  Compose starts an isolated Zero and Alpha. Engine tests still use embedded Dgraph.
+- `make test-integration BENCHMARK_DURATION=30s` runs the full suite. Use a local Docker daemon
+  with a Unix socket. Compose starts an isolated Zero and Alpha. Engine tests still use
+  embedded Dgraph.
 - `make clean` deletes all `*_gen.go` files in the source tree.
 
 ## Contributing

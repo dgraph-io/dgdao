@@ -16,6 +16,7 @@ import (
 	dg "github.com/dgraph-io/dgdao"
 	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgdao/typed"
+	"github.com/dgraph-io/dgo/v250"
 	"github.com/dolan-in/dgman/v2"
 	"github.com/go-logr/stdr"
 	"github.com/go-playground/validator/v10"
@@ -237,6 +238,26 @@ func TestTxnContext(t *testing.T) {
 	require.ErrorIs(t, tx.Mutate(&txnDoc{Name: "one"}), context.Canceled)
 	require.ErrorIs(t, tx.Upsert(&txnDoc{Name: "two"}, "name"), context.Canceled)
 	require.ErrorIs(t, tx.Commit(), context.Canceled)
+}
+
+func TestTxnCommitConflict(t *testing.T) {
+	uri := dgtest.ServerURI(t)
+	if uri == "" {
+		t.Skip("commit conflicts require a Dgraph server")
+	}
+	db, cleanup := CreateTestClient(t, uri)
+	defer cleanup()
+	ctx := t.Context()
+	doc := &txnDoc{Name: "one", Note: "initial"}
+	require.NoError(t, db.Mutate(ctx, doc))
+	tx := db.NewTxn(ctx)
+	defer tx.Discard()
+	require.NoError(t, tx.Mutation().Set("note", "staged").ApplyTo(doc.UID))
+	require.NoError(t, db.Mutation(ctx).Set("note", "committed").ApplyTo(doc.UID))
+	require.ErrorIs(t, tx.Commit(), dgo.ErrAborted)
+	var got txnDoc
+	require.NoError(t, db.Get(ctx, &got, doc.UID))
+	require.Equal(t, "committed", got.Note)
 }
 
 func TestTxnRollback(t *testing.T) {

@@ -149,7 +149,7 @@ func TestAsRecord_SubstitutesEntityBackingRecord(t *testing.T) {
 }
 
 // A slice of entities must unwrap element-wise into a typed slice of records,
-// matching the Insert/Upsert "object or slice of objects" contract.
+// matching the Mutate/Upsert "object or slice of objects" contract.
 func TestAsRecord_SubstitutesEntitySliceElementWise(t *testing.T) {
 	a, b := &agentRecord{Name: "a"}, &agentRecord{Name: "b"}
 	in := []*agentEntity{

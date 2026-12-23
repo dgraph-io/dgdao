@@ -29,10 +29,10 @@ type RetryEntity struct {
 	Value int      `json:"value,omitempty"`
 }
 
-// TestConcurrentInsertsWithRetry verifies that WithRetry handles aborted
+// TestConcurrentMutateWithRetry verifies that WithRetry handles aborted
 // transactions from concurrent inserts. Without WithRetry, concurrent inserts
 // on the same predicate index would fail with dgo.ErrAborted.
-func TestConcurrentInsertsWithRetry(t *testing.T) {
+func TestConcurrentMutateWithRetry(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {

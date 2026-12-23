@@ -119,7 +119,7 @@ func TestClientWithValidator(t *testing.T) {
 				assert.Empty(t, entity.UID, "UID should not be assigned for failed validation")
 			})
 
-			t.Run("UpdateWithValidation", func(t *testing.T) {
+			t.Run("MutateExistingUIDWithValidation", func(t *testing.T) {
 				user := ValidatableUser{
 					Name:   "Jane Smith",
 					Email:  "jane.smith@example.com",
@@ -134,7 +134,7 @@ func TestClientWithValidator(t *testing.T) {
 				// Try to update with invalid data
 				user.Email = "invalid-email-updated"
 				err = client.Mutate(ctx, &user)
-				require.Error(t, err, "Update with invalid data should fail validation")
+				require.Error(t, err, "Mutate with invalid data should fail validation")
 
 				// Verify original data is still intact
 				retrieved := ValidatableUser{UID: user.UID}
@@ -189,6 +189,6 @@ func TestValidatorWithoutAutoSchema(t *testing.T) {
 
 	// Should still validate even without AutoSchema
 	err = client.Mutate(ctx, &user)
-	require.Error(t, err, "Insert should fail without schema but validation should still run")
+	require.Error(t, err, "Mutate should fail without schema but validation should still run")
 	assert.Contains(t, err.Error(), "schema", "Error should mention schema issue")
 }

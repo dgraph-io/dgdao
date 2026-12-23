@@ -41,7 +41,7 @@ type edgePet struct {
 
 // TestInTxn_Typed_WritesStageAndCommit stages typed writes through the
 // txn-scoped typed client, commits, and verifies each landed via a fresh typed
-// client. It proves typed Add/Upsert route through the transaction.
+// client. It proves typed Mutate/Upsert route through the transaction.
 func TestInTxn_Typed_WritesStageAndCommit(t *testing.T) {
 	for _, tc := range testURICases(t) {
 		t.Run(tc.name, func(t *testing.T) {
@@ -59,7 +59,7 @@ func TestInTxn_Typed_WritesStageAndCommit(t *testing.T) {
 
 			added := &typedItem{Name: "added", Qty: 1}
 			require.NoError(t, scoped.Mutate(added))
-			require.NotEmpty(t, added.UID, "typed Add in-txn should populate the UID")
+			require.NotEmpty(t, added.UID, "typed Mutate in-txn should populate the UID")
 
 			require.NoError(t, scoped.Upsert(&typedItem{Name: "upserted", Qty: 7}, "name"))
 

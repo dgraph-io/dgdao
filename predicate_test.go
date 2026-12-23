@@ -57,9 +57,9 @@ type PredicateAuthor struct {
 	DType []string `json:"dgraph.type,omitempty"`
 }
 
-// TestPredicateInsertAndGet tests that Insert + Get round-trips correctly
+// TestPredicateMutateAndGet tests that Mutate + Get round-trips correctly
 // when predicate= differs from the json tag.
-func TestPredicateInsertAndGet(t *testing.T) {
+func TestPredicateMutateAndGet(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -77,7 +77,7 @@ func TestPredicateInsertAndGet(t *testing.T) {
 			}
 
 			err := client.Mutate(ctx, &film)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, film.UID, "UID should be assigned")
 
 			// Get the film back by UID
@@ -98,8 +98,8 @@ func TestPredicateInsertAndGet(t *testing.T) {
 	}
 }
 
-// TestPredicateUpdate tests that Update works correctly with predicate= fields.
-func TestPredicateUpdate(t *testing.T) {
+// TestPredicateMutateExistingUID tests that Mutate works correctly with predicate= fields.
+func TestPredicateMutateExistingUID(t *testing.T) {
 	testCases := testURICases(t)
 
 	for _, tc := range testCases {
@@ -117,12 +117,12 @@ func TestPredicateUpdate(t *testing.T) {
 			}
 
 			err := client.Mutate(ctx, &film)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			// Update the rating
 			film.Rating = 9.0
 			err = client.Mutate(ctx, &film)
-			require.NoError(t, err, "Update should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			var retrieved PredicateFilm
 			err = client.Get(ctx, &retrieved, film.UID)
@@ -212,7 +212,7 @@ func TestPredicateQuery(t *testing.T) {
 				},
 			}
 			err := client.Mutate(ctx, films)
-			require.NoError(t, err, "Insert films should succeed")
+			require.NoError(t, err, "Mutate films should succeed")
 
 			// Query using predicate names (not json tag names) in filter.
 			// The filter references release_date (the Dgraph predicate name).
@@ -261,7 +261,7 @@ func TestPredicateReverseEdge(t *testing.T) {
 				Name: "Tolkien",
 			}
 			err := client.Mutate(ctx, author)
-			require.NoError(t, err, "Insert author should succeed")
+			require.NoError(t, err, "Mutate author should succeed")
 			require.NotEmpty(t, author.UID, "Author UID should be assigned")
 
 			// Create books with the forward edge to the author
@@ -277,11 +277,11 @@ func TestPredicateReverseEdge(t *testing.T) {
 			}
 
 			err = client.Mutate(ctx, book1)
-			require.NoError(t, err, "Insert book1 should succeed")
+			require.NoError(t, err, "Mutate book1 should succeed")
 			require.NotEmpty(t, book1.UID, "Book1 UID should be assigned")
 
 			err = client.Mutate(ctx, book2)
-			require.NoError(t, err, "Insert book2 should succeed")
+			require.NoError(t, err, "Mutate book2 should succeed")
 			require.NotEmpty(t, book2.UID, "Book2 UID should be assigned")
 
 			// Get a book back and verify the forward edge (Author) is populated
@@ -350,7 +350,7 @@ func TestPredicateReverseEdgeQuery(t *testing.T) {
 				{Title: "The Caves of Steel", Year: 1954, Author: asimov},
 			}
 			err = client.Mutate(ctx, books)
-			require.NoError(t, err, "Insert books should succeed")
+			require.NoError(t, err, "Mutate books should succeed")
 
 			// Query authors and verify reverse edges are populated
 			var authors []PredicateAuthor

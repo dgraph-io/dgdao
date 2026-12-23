@@ -73,7 +73,7 @@ func TestGetAndDelete(t *testing.T) {
 	ctx := context.Background()
 
 	if err := conn.Mutate(ctx, &consumeState{State: "s1", Secret: "shh"}); err != nil {
-		t.Fatalf("Insert: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	var got consumeState
@@ -125,7 +125,7 @@ func TestGetAndDeleteRejectsInvalidPredicate(t *testing.T) {
 
 	// A valid predicate still works: the guard must not reject legitimate names.
 	if err := conn.Mutate(ctx, &consumeState{State: "ok", Secret: "shh"}); err != nil {
-		t.Fatalf("Insert: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 	var got consumeState
 	loaded, err := conn.GetAndDelete(ctx, &got, "ok", "state")
@@ -204,7 +204,7 @@ func TestGetAndDeleteErrorsWhenUIDUnreadable(t *testing.T) {
 	ctx := context.Background()
 
 	if err := conn.Mutate(ctx, &consumeLowerUID{State: "s1"}); err != nil {
-		t.Fatalf("Insert: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	var got consumeLowerUID

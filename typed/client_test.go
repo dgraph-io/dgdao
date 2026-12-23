@@ -50,16 +50,16 @@ func newConn(t *testing.T) dgdao.Client {
 	return conn
 }
 
-func TestClient_AddPopulatesUIDAndGetReadsBack(t *testing.T) {
+func TestClient_MutatePopulatesUIDAndGetReadsBack(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "sprocket", Qty: 3}
 	if err := c.Mutate(ctx, w); err != nil {
-		t.Fatalf("Add: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 	if w.UID == "" {
-		t.Fatal("Add did not populate UID on the passed struct")
+		t.Fatal("Mutate did not populate UID on the passed struct")
 	}
 
 	got, err := c.Get(ctx, w.UID)
@@ -71,17 +71,17 @@ func TestClient_AddPopulatesUIDAndGetReadsBack(t *testing.T) {
 	}
 }
 
-func TestClient_Update(t *testing.T) {
+func TestClient_MutateExistingUID(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "gear", Qty: 1}
 	if err := c.Mutate(ctx, w); err != nil {
-		t.Fatalf("Add: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 	w.Qty = 99
 	if err := c.Mutate(ctx, w); err != nil {
-		t.Fatalf("Update: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	got, err := c.Get(ctx, w.UID)
@@ -89,23 +89,23 @@ func TestClient_Update(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	if got.Qty != 99 {
-		t.Fatalf("Update did not persist; Qty = %d, want 99", got.Qty)
+		t.Fatalf("Mutate did not persist; Qty = %d, want 99", got.Qty)
 	}
 }
 
-func TestClient_Delete(t *testing.T) {
+func TestClient_DeleteNode(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "bolt"}
 	if err := c.Mutate(ctx, w); err != nil {
-		t.Fatalf("Add: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 	if err := c.DeleteNode(ctx, w.UID); err != nil {
-		t.Fatalf("Delete: %v", err)
+		t.Fatalf("DeleteNode: %v", err)
 	}
 	if _, err := c.Get(ctx, w.UID); err == nil {
-		t.Fatal("Get after Delete returned no error; expected not-found")
+		t.Fatal("Get after DeleteNode returned no error; expected not-found")
 	}
 }
 
@@ -118,7 +118,7 @@ func TestClient_QueryIterNodesPagesThroughAllRecords(t *testing.T) {
 	const n = 125
 	for i := range n {
 		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
-			t.Fatalf("Add %d: %v", i, err)
+			t.Fatalf("Mutate %d: %v", i, err)
 		}
 	}
 
@@ -187,7 +187,7 @@ func TestClient_QueryIterNodesStopsOnConsumerBreak(t *testing.T) {
 	const n = 125
 	for i := range n {
 		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
-			t.Fatalf("Add %d: %v", i, err)
+			t.Fatalf("Mutate %d: %v", i, err)
 		}
 	}
 

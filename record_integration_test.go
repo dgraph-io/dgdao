@@ -44,7 +44,7 @@ func TestClientUnwrapsWrapperThroughRealMutation(t *testing.T) {
 
 	require.NoError(t, client.Mutate(ctx, wrapper))
 	require.NotEmpty(t, inner.UID,
-		"Insert did not route the wrapper to its inner record")
+		"Mutate did not route the wrapper to its inner record")
 
 	var got studioRecord
 	require.NoError(t, client.Get(ctx, &got, inner.UID))
@@ -52,7 +52,7 @@ func TestClientUnwrapsWrapperThroughRealMutation(t *testing.T) {
 }
 
 // TestClientUnwrapsWrapperSliceThroughRealMutation covers the batch path:
-// Insert accepts "an object or slice of objects", so a []*wrapper must have
+// Mutate accepts "an object or slice of objects", so a []*wrapper must have
 // each element unwrapped. Before AsRecord mapped over slices, dgman
 // reflected over the wrappers and failed with "cannot set uid/", persisting
 // nothing; now each inner record is inserted and receives a UID.
@@ -68,9 +68,9 @@ func TestClientUnwrapsWrapperSliceThroughRealMutation(t *testing.T) {
 
 	require.NoError(t, client.Mutate(ctx, batch))
 	require.NotEmpty(t, acme.UID,
-		"Insert did not route the first wrapper to its inner record")
+		"Mutate did not route the first wrapper to its inner record")
 	require.NotEmpty(t, globex.UID,
-		"Insert did not route the second wrapper to its inner record")
+		"Mutate did not route the second wrapper to its inner record")
 	require.NotEqual(t, acme.UID, globex.UID,
 		"batch elements should receive distinct UIDs")
 

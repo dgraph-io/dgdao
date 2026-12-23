@@ -32,7 +32,7 @@ func TestClientSimpleGet(t *testing.T) {
 			}
 			ctx := context.Background()
 			err := client.Mutate(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			err = client.Query(ctx, TestEntity{}).Node(&entity)
 			require.NoError(t, err, "Get should succeed")
@@ -93,7 +93,7 @@ func TestClientQuery(t *testing.T) {
 			}
 			ctx := context.Background()
 			err := client.Mutate(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			// Run query sub-tests
 			t.Run("QueryAll", func(t *testing.T) {
@@ -250,7 +250,7 @@ func TestVectorSimilaritySearch(t *testing.T) {
 
 			ctx := context.Background()
 			err := client.Mutate(ctx, items)
-			require.NoError(t, err, "Insert should succeed")
+			require.NoError(t, err, "Mutate should succeed")
 
 			var testItem TestItem
 			vectorVar := "[0.51, 0.39, 0.29, 0.19, 0.09]"

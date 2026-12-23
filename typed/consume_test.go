@@ -72,7 +72,7 @@ func TestTypedGetAndDelete(t *testing.T) {
 	ctx := context.Background()
 
 	if err := c.Mutate(ctx, &state{State: "s1", Secret: "shh"}); err != nil {
-		t.Fatalf("Add: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	rec, loaded, err := c.GetAndDelete(ctx, "s1", "state")
@@ -99,7 +99,7 @@ func TestGetAndDeleteSingleWinner(t *testing.T) {
 	c := typed.NewClient[state](newTypedConn(t))
 	ctx := context.Background()
 	if err := c.Mutate(ctx, &state{State: "race", Secret: "one"}); err != nil {
-		t.Fatalf("Add: %v", err)
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	const racers = 8

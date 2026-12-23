@@ -90,6 +90,9 @@ func (mq *MultiQuery[T]) Execute(ctx context.Context) (map[string][]T, error) {
 	rawBlocks := make([]*dgman.Query, 0, len(mq.names))
 	for _, name := range mq.names {
 		block := mq.blocks[name]
+		if err := block.setupErr(); err != nil {
+			return nil, err
+		}
 		if len(block.edges) != 0 {
 			return nil, fmt.Errorf(
 				"multi_query: block %q carries WhereEdge constraints; "+
