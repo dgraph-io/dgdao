@@ -49,8 +49,9 @@ var (
 // Engine is an instance of dgdao.
 // For now, we only support one instance of dgdao per process.
 type Engine struct {
-	mutex  sync.RWMutex
-	isOpen atomic.Bool
+	mutex     sync.RWMutex
+	isOpen    atomic.Bool
+	clientKey string
 
 	z *zero
 
@@ -62,6 +63,12 @@ type Engine struct {
 
 // NewEngine returns a new dgdao instance.
 func NewEngine(conf Config) (*Engine, error) {
+	clientMapLock.Lock()
+	defer clientMapLock.Unlock()
+	return newEngineLocked(conf)
+}
+
+func newEngineLocked(conf Config) (*Engine, error) {
 	// Ensure that we do not create another instance of dgdao in the same process
 	if !singleton.CompareAndSwap(false, true) {
 		conf.logger.Error(ErrSingletonOnly, "Failed to create engine")
@@ -164,9 +171,10 @@ func NewEngine(conf Config) (*Engine, error) {
 
 // Shutdown closes the active Engine instance and resets the singleton state.
 func Shutdown() {
+	clientMapLock.Lock()
+	defer clientMapLock.Unlock()
 	if activeEngine != nil {
-		activeEngine.Close()
-		activeEngine = nil
+		activeEngine.closeLocked()
 	}
 	// Reset the singleton state so a new engine can be created if needed
 	singleton.Store(false)
@@ -595,6 +603,12 @@ func (engine *Engine) LoadData(inCtx context.Context, dataDir string) error {
 
 // Close closes the dgdao instance.
 func (engine *Engine) Close() {
+	clientMapLock.Lock()
+	defer clientMapLock.Unlock()
+	engine.closeLocked()
+}
+
+func (engine *Engine) closeLocked() {
 	engine.mutex.Lock()
 	defer engine.mutex.Unlock()
 
@@ -606,6 +620,8 @@ func (engine *Engine) Close() {
 		panic("dgdao instance was not properly opened")
 	}
 
+	delete(clientMap, engine.clientKey)
+	activeEngine = nil
 	engine.isOpen.Store(false)
 	x.UpdateHealthStatus(false)
 	hooks.Disable()
