@@ -4,20 +4,33 @@ set -euo pipefail
 os=$1
 tool=$2
 
+go_at_least() {
+    [[ $(printf '%s\n' "$1" "$have" | sort -V | head -1) == "$1" ]]
+}
+
+can_download_go() {
+    [[ $os == linux && $tool == go && -n ${want:-} && -n ${DGDAO_GO:-} ]] && go_at_least 1.21
+}
+
 check() {
     error="$tool is not installed."
     case "$tool" in
         go)
+            want=
             command -v go >/dev/null || return 1
             error="Cannot read the installed Go version."
             have=$(GOTOOLCHAIN=local go version | awk '{sub(/^go/, "", $3); print $3}') || return 1
             [[ $have =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || return 1
             want=${GO_VERSION:-$(awk '$1 == "go" {print $2; exit}' go.mod)}
             error="go $have is older than the $want required by go.mod."
-            [[ $(printf '%s\n' "$want" "$have" | sort -V | head -1) == "$want" ]] || return 1
+            go_at_least "$want" || return 1
             echo "ok: go $have"
             ;;
         cc)
+            if [[ $os == darwin ]]; then
+                echo "ok: Go race tests do not require cgo on macOS"
+                return 0
+            fi
             cc=$(go env CC)
             error="C compiler $cc is missing. Go race tests require cgo."
             command -v "${cc%% *}" >/dev/null || return 1
@@ -41,9 +54,7 @@ check() {
 
 if check; then exit 0; fi
 
-if [[ $os == darwin && $tool == cc ]]; then
-    install=(xcode-select --install)
-elif [[ $os == darwin ]]; then
+if [[ $os == darwin ]]; then
     case "$tool" in
         go) install=(brew install go) ;;
         *)  install=(brew install --cask docker) ;;
@@ -85,13 +96,12 @@ else
 fi
 
 if [[ $AUTO_INSTALL == true ]]; then
-    if [[ $os != linux || $tool != go ]] || ! command -v go >/dev/null; then
+    if ! can_download_go; then
         if [[ $os == linux ]]; then echo "Linux package installation requires sudo." >&2; fi
         if [[ ${install[1]} == apt-get ]]; then sudo apt-get update; fi
         if "${install[@]}" && check; then exit 0; fi
     fi
-    if [[ $os == linux && $tool == go && -n ${want:-} && -n ${DGDAO_GO:-} ]]; then
-        # Go before 1.21 ignores GOTOOLCHAIN, so verify the result before caching it.
+    if can_download_go; then
         if root=$(GOTOOLCHAIN="go$want" go env GOROOT) &&
             [[ $root == /* && -x $root/bin/go && ! -e $DGDAO_GO ]] &&
             PATH="$root/bin:$PATH" check >/dev/null; then
