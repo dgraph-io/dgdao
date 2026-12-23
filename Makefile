@@ -15,7 +15,7 @@ export PATH := /opt/homebrew/bin:/usr/local/bin:$(PATH)
 endif
 
 .PHONY: help deps setup deps-go deps-modules deps-docker deps-compose
-.PHONY: check build vet test test-load test-integration
+.PHONY: check gen build vet test test-load test-integration
 
 help: ## List targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' Makefile
@@ -36,7 +36,10 @@ deps-modules: deps-go
 
 check: build vet test ## Build, vet and run embedded tests
 
-build: deps-go ## Build all packages
+gen: deps-go ## Run Go generators
+	go generate ./...
+
+build: gen ## Build all packages
 	go build ./...
 
 vet: deps-go ## Run go vet on all packages
