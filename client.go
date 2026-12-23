@@ -368,7 +368,7 @@ func NewClient(uri string, opts ...ClientOpt) (Client, error) {
 		if _, err := os.Stat(uri); err != nil {
 			return nil, err
 		}
-		engine, err := NewEngine(Config{
+		engine, err := newEngineLocked(Config{
 			dataDir:     uri,
 			logger:      client.logger,
 			cacheSizeMB: options.cacheSizeMB,
@@ -382,12 +382,12 @@ func NewClient(uri string, opts ...ClientOpt) (Client, error) {
 		if options.namespace != "" {
 			nsID, err := parseNamespaceID(options.namespace)
 			if err != nil {
-				engine.Close()
+				engine.closeLocked()
 				return nil, fmt.Errorf("invalid namespace ID %q: %w", options.namespace, err)
 			}
 			ns, err = engine.GetNamespace(nsID)
 			if err != nil {
-				engine.Close()
+				engine.closeLocked()
 				return nil, fmt.Errorf("failed to get namespace %d: %w", nsID, err)
 			}
 		}
@@ -397,6 +397,7 @@ func NewClient(uri string, opts ...ClientOpt) (Client, error) {
 			return dgo.NewDgraphClient(embeddedClient), nil
 		}, client.logger)
 		dgman.SetLogger(client.logger)
+		engine.clientKey = key
 		clientMap[key] = client
 		return client, nil
 	}
