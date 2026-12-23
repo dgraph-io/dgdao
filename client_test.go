@@ -261,6 +261,34 @@ func TestLocalClientSingleton(t *testing.T) {
 	require.ErrorIs(t, err, dg.ErrSingletonOnly)
 }
 
+func TestReopenEmbeddedClient(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		close func(dg.Client)
+	}{
+		{"Close", dg.Client.Close},
+		{"Shutdown", func(dg.Client) { dg.Shutdown() }},
+		{"Both", func(c dg.Client) { c.Close(); dg.Shutdown() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uri := "file://" + GetTempDir(t)
+			first, err := dg.NewClient(uri, dg.WithAutoSchema(true))
+			require.NoError(t, err)
+			defer first.Close()
+			record := &TestEntity{Name: "saved"}
+			require.NoError(t, first.Insert(t.Context(), record))
+			tc.close(first)
+
+			second, err := dg.NewClient(uri, dg.WithAutoSchema(true))
+			require.NoError(t, err)
+			defer second.Close()
+			var got TestEntity
+			require.NoError(t, second.Get(t.Context(), &got, record.UID))
+			require.Equal(t, record.Name, got.Name)
+		})
+	}
+}
+
 func TestRemoteClientAccess(t *testing.T) {
 
 	if os.Getenv("DGDAO_TEST_ADDR") == "" {
