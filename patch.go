@@ -18,26 +18,47 @@ import (
 	"github.com/dgraph-io/dgraph/v25/x"
 )
 
-// Patch collects predicate changes for one UID. Apply reports validation and mutation errors.
-type Patch struct {
-	uid string
-	set map[string]*api.Value
-	del map[string][]patchTarget
-	err error
+// Mutation retains explicit field changes across calls to ApplyTo.
+type Mutation struct {
+	send func(*api.Mutation) error
+	set  map[string]*api.Value
+	del  map[string][]patchTarget
+	err  error
 }
 
 type patchTarget struct {
 	UID string `json:"uid"`
 }
 
-// NewPatch starts a patch for uid. Use Dgraph predicate names from the existing schema.
-// Patches bypass record defaults, validation hooks, and embedding generation.
-func NewPatch(uid string) *Patch {
-	return &Patch{uid: uid}
+func (c client) Mutation(ctx context.Context) *Mutation {
+	return &Mutation{send: func(mu *api.Mutation) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		dg, release, err := c.DgraphClient()
+		if err != nil {
+			return err
+		}
+		defer release()
+		mu.CommitNow = true
+		_, err = dg.NewTxn().Mutate(ctx, mu)
+		return err
+	}}
+}
+
+// Mutation stages changes on this transaction without committing it.
+func (t *txnOps) Mutation() *Mutation {
+	return &Mutation{send: func(mu *api.Mutation) error {
+		if err := t.err(); err != nil {
+			return err
+		}
+		_, err := t.txn.Txn().Mutate(t.ctx, mu)
+		return err
+	}}
 }
 
 // Set assigns a non-null JSON scalar to predicate.
-func (p *Patch) Set(predicate string, value any) *Patch {
+func (p *Mutation) Set(predicate string, value any) *Mutation {
 	scalar, err := patchScalar(value)
 	if err != nil {
 		p.err = fmt.Errorf("set %q: %w", predicate, err)
@@ -101,67 +122,84 @@ func patchScalar(value any) (*api.Value, error) {
 	}
 }
 
-// DeletePredicate clears every value of predicate, including all targets of a UID predicate.
-func (p *Patch) DeletePredicate(predicate string) *Patch {
+// Delete unlinks the named targets. Without targets it clears the predicate.
+func (p *Mutation) Delete(predicate string, targetUIDs ...string) *Mutation {
 	if p.del == nil {
 		p.del = make(map[string][]patchTarget)
 	}
-	p.del[predicate] = nil
-	return p
-}
-
-// DeleteEdge removes only the edge to targetUID. Repeat it to remove more edges.
-func (p *Patch) DeleteEdge(predicate, targetUID string) *Patch {
-	if _, err := dql.ParseUid(targetUID); err != nil {
-		p.err = fmt.Errorf("invalid target UID %q: %w", targetUID, err)
+	if len(targetUIDs) == 0 {
+		p.del[predicate] = nil
 		return p
-	}
-	if p.del == nil {
-		p.del = make(map[string][]patchTarget)
 	}
 	targets, exists := p.del[predicate]
-	if exists && targets == nil {
-		return p
+	for _, uid := range targetUIDs {
+		if _, err := dql.ParseUid(uid); err != nil {
+			p.err = fmt.Errorf("invalid target UID %q: %w", uid, err)
+			return p
+		}
+		if !exists || targets != nil {
+			targets = append(targets, patchTarget{UID: uid})
+		}
 	}
-	p.del[predicate] = append(targets, patchTarget{UID: targetUID})
+	p.del[predicate] = targets
 	return p
 }
 
-// Apply commits all changes in one Dgraph mutation. Omitted predicates stay unchanged.
-func (p *Patch) Apply(ctx context.Context, client Client) error {
-	if _, err := dql.ParseUid(p.uid); err != nil {
-		return fmt.Errorf("invalid source UID %q: %w", p.uid, err)
-	}
+// ApplyTo sends all changes for these UIDs in one request.
+func (p *Mutation) ApplyTo(uids ...string) error {
 	if p.err != nil {
 		return p.err
 	}
-	if len(p.set)+len(p.del) == 0 {
-		return fmt.Errorf("empty patch")
+	if len(uids) == 0 {
+		return fmt.Errorf("missing source UIDs")
 	}
-	mu := &api.Mutation{CommitNow: true, Set: make([]*api.NQuad, 0, len(p.set))}
-	for pred, value := range p.set {
+	if len(p.set)+len(p.del) == 0 {
+		return fmt.Errorf("empty mutation")
+	}
+	for _, uid := range uids {
+		if _, err := dql.ParseUid(uid); err != nil {
+			return fmt.Errorf("invalid source UID %q: %w", uid, err)
+		}
+	}
+	for pred := range p.set {
 		if !validPatchPredicate(pred) {
 			return fmt.Errorf("invalid predicate %q", pred)
 		}
 		if _, ok := p.del[pred]; ok {
 			return fmt.Errorf("cannot set and delete %q", pred)
 		}
-		mu.Set = append(mu.Set, &api.NQuad{Subject: p.uid, Predicate: pred, ObjectValue: value})
 	}
-	del, err := p.encodeDeletes()
-	if err != nil {
-		return err
+	for pred := range p.del {
+		if !validPatchPredicate(pred) {
+			return fmt.Errorf("invalid predicate %q", pred)
+		}
 	}
-	mu.DeleteJson = del
-	if client == nil {
-		return fmt.Errorf("patch requires a client")
+	if p.send == nil {
+		return fmt.Errorf("mutation requires a client or transaction")
 	}
-	dg, release, err := client.DgraphClient()
-	if err != nil {
-		return err
+	mu := &api.Mutation{Set: make([]*api.NQuad, 0, len(uids)*len(p.set))}
+	var deletes []map[string]any
+	for _, uid := range uids {
+		for pred, value := range p.set {
+			mu.Set = append(mu.Set, &api.NQuad{Subject: uid, Predicate: pred, ObjectValue: value})
+		}
+		// A delete containing only a UID would remove the entire node.
+		if len(p.del) > 0 {
+			node := map[string]any{"uid": uid}
+			for pred, targets := range p.del {
+				node[pred] = targets
+			}
+			deletes = append(deletes, node)
+		}
 	}
-	defer release()
-	_, err = dg.NewTxn().Mutate(ctx, mu)
+	if len(deletes) > 0 {
+		data, err := json.Marshal(deletes)
+		if err != nil {
+			return err
+		}
+		mu.DeleteJson = data
+	}
+	err := p.send(mu)
 	if unique := parseUniqueError(err); unique != nil {
 		return unique
 	}
@@ -170,19 +208,4 @@ func (p *Patch) Apply(ctx context.Context, client Client) error {
 
 func validPatchPredicate(pred string) bool {
 	return isValidPredicateName(pred) && pred != "uid" && pred != "namespace" && pred != x.Star
-}
-
-func (p *Patch) encodeDeletes() ([]byte, error) {
-	// A delete containing only a UID would remove the entire node.
-	if len(p.del) == 0 {
-		return nil, nil
-	}
-	node := map[string]any{"uid": p.uid}
-	for pred, value := range p.del {
-		if !validPatchPredicate(pred) {
-			return nil, fmt.Errorf("invalid predicate %q", pred)
-		}
-		node[pred] = value
-	}
-	return json.Marshal(node)
 }

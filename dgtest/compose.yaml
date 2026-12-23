@@ -1,0 +1,10 @@
+services:
+  zero:
+    image: dgraph/dgraph:v25.3.8
+    command: dgraph zero --my=zero:5080 --replicas=1
+  alpha:
+    image: dgraph/dgraph:v25.3.8
+    command: dgraph alpha --my=alpha:7080 --zero=zero:5080 --security whitelist=0.0.0.0/0
+    depends_on: [zero]
+    ports:
+      - "127.0.0.1::9080"

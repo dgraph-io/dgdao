@@ -7,7 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -16,29 +15,10 @@ import (
 
 func TestDropData(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DropDataWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DropDataWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -49,7 +29,7 @@ func TestDropData(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
+			err := client.Mutate(ctx, &entity)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
@@ -74,29 +54,10 @@ func TestDropData(t *testing.T) {
 
 func TestDropAll(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DropAllWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DropAllWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -107,7 +68,7 @@ func TestDropAll(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
+			err := client.Mutate(ctx, &entity)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
@@ -152,29 +113,10 @@ type Struct3 struct {
 }
 
 func TestCreateSchema(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "CreateSchemaWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "CreateSchemaWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 

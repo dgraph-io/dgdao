@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,21 +19,7 @@ import (
 
 func TestClientDelete(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DeleteWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DeleteWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	createTestEntities := func() []*TestEntity {
 		entities := []*TestEntity{}
@@ -50,18 +35,13 @@ func TestClientDelete(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			entities := createTestEntities()
 
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
+			err := client.Mutate(ctx, entities)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, entities[0].UID, "UID should be assigned")
 
@@ -71,7 +51,7 @@ func TestClientDelete(t *testing.T) {
 				uids[i] = entity.UID
 			}
 
-			err = client.Delete(ctx, uids)
+			err = client.DeleteNode(ctx, uids...)
 			require.NoError(t, err, "Delete should succeed")
 
 			var result []TestEntity
@@ -83,29 +63,10 @@ func TestClientDelete(t *testing.T) {
 }
 
 func TestDeletePredicate(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DeletePredicateWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DeletePredicateWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -129,7 +90,7 @@ func TestDeletePredicate(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
+			err := client.Mutate(ctx, entities)
 			require.NoError(t, err, "Insert should succeed")
 			for _, entity := range entities {
 				require.NotEmpty(t, entity.UID, "UID should be assigned")

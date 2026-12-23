@@ -8,13 +8,13 @@ package dgdao_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgo/v250"
 	pkgerrors "github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -33,29 +33,10 @@ type RetryEntity struct {
 // transactions from concurrent inserts. Without WithRetry, concurrent inserts
 // on the same predicate index would fail with dgo.ErrAborted.
 func TestConcurrentInsertsWithRetry(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "FileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -76,7 +57,7 @@ func TestConcurrentInsertsWithRetry(t *testing.T) {
 							Value: w*entitiesPerWorker + i,
 						}
 						err := client.WithRetry(ctx, dgdao.DefaultRetryPolicy, func() error {
-							return client.Insert(ctx, entity)
+							return client.Mutate(ctx, entity)
 						})
 						if err != nil {
 							t.Errorf("worker %d entity %d: %v", w, i, err)
@@ -98,7 +79,7 @@ func TestConcurrentInsertsWithRetry(t *testing.T) {
 // TestWithRetryContextCancellation verifies that WithRetry respects context
 // cancellation during backoff sleeps.
 func TestWithRetryContextCancellation(t *testing.T) {
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, cleanup := CreateTestClient(t, uri)
 	defer cleanup()
 
@@ -141,7 +122,7 @@ func TestRetryPolicyDelay(t *testing.T) {
 // TestWithRetryNonAbortError verifies that non-abort errors are returned
 // immediately without any retry.
 func TestWithRetryNonAbortError(t *testing.T) {
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, cleanup := CreateTestClient(t, uri)
 	defer cleanup()
 
@@ -160,7 +141,7 @@ func TestWithRetryNonAbortError(t *testing.T) {
 // TestWithRetrySucceedsFirstTry verifies that WithRetry returns nil
 // when fn succeeds on the first call.
 func TestWithRetrySucceedsFirstTry(t *testing.T) {
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, cleanup := CreateTestClient(t, uri)
 	defer cleanup()
 
@@ -177,7 +158,7 @@ func TestWithRetrySucceedsFirstTry(t *testing.T) {
 // TestWithRetryMaxRetriesZero verifies that MaxRetries=0 calls fn exactly once
 // and returns any error without retrying.
 func TestWithRetryMaxRetriesZero(t *testing.T) {
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, cleanup := CreateTestClient(t, uri)
 	defer cleanup()
 
@@ -197,7 +178,7 @@ func TestWithRetryMaxRetriesZero(t *testing.T) {
 // calls fn exactly once and returns its error, rather than skipping the loop
 // and panicking.
 func TestWithRetryNegativeMaxRetries(t *testing.T) {
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, cleanup := CreateTestClient(t, uri)
 	defer cleanup()
 
@@ -221,7 +202,7 @@ func TestWithRetryNegativeMaxRetries(t *testing.T) {
 // test returns the bare sentinel, so this is the only guard that the
 // wrap -> Unwrap chain stays intact if pkg/errors ever stops preserving it.
 func TestWithRetryDetectsWrappedAbort(t *testing.T) {
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, cleanup := CreateTestClient(t, uri)
 	defer cleanup()
 

@@ -7,6 +7,7 @@ package typed_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dgraph-io/dgdao"
@@ -23,9 +24,7 @@ type Person struct {
 	Friends []*Person `json:"friends,omitempty"`
 }
 
-// ExampleClient shows the core lift package typed provides: declare the type
-// once at construction, then Add, Get, and Query in terms of *Person rather
-// than any.
+// ExampleClient writes and retrieves a Person.
 func ExampleClient() {
 	conn, _ := dgdao.NewClient("dgraph://localhost:9080")
 	defer conn.Close()
@@ -34,7 +33,7 @@ func ExampleClient() {
 	ctx := context.Background()
 
 	alice := &Person{Name: "Alice", Age: 30}
-	if err := people.Insert(ctx, alice); err != nil { // Add writes the new UID back into alice.
+	if err := people.Mutate(ctx, alice); err != nil {
 		panic(err)
 	}
 
@@ -56,17 +55,17 @@ func ExampleClient_query() {
 	adults, err := people.Query(ctx).
 		Filter("ge(age, $1)", 18).
 		OrderAsc("name").
-		Limit(50).
-		Nodes()
+		First(50).
+		FetchNodes()
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(len(adults))
 }
 
-// ExampleQuery_First returns a single record or nil, replacing the
+// ExampleQuery_FetchNode returns a single record or ErrNotFound, replacing the
 // declare-slice-then-index-element-zero idiom of the untyped client.
-func ExampleQuery_First() {
+func ExampleQuery_FetchNode() {
 	conn, _ := dgdao.NewClient("dgraph://localhost:9080")
 	defer conn.Close()
 	people := typed.NewClient[Person](conn)
@@ -74,13 +73,13 @@ func ExampleQuery_First() {
 
 	person, err := people.Query(ctx).
 		Filter("eq(name, $1)", "Alice").
-		First()
-	if err != nil {
-		panic(err)
-	}
-	if person == nil {
+		FetchNode()
+	if errors.Is(err, dgdao.ErrNotFound) {
 		fmt.Println("not found")
 		return
+	}
+	if err != nil {
+		panic(err)
 	}
 	fmt.Println(person.Name)
 }
@@ -100,7 +99,7 @@ func ExampleQuery_OrGroup() {
 			typed.NewDetachedQuery[Person]().Filter(`eq(name, "Alice")`),
 			typed.NewDetachedQuery[Person]().Filter(`eq(name, "Bob")`),
 		).
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		panic(err)
 	}
@@ -119,7 +118,7 @@ func ExampleQuery_WhereEdge() {
 	// Everyone who has a friend named "Alice".
 	got, err := people.Query(ctx).
 		WhereEdge("friends", `eq(name, $1)`, "Alice").
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		panic(err)
 	}

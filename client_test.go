@@ -15,32 +15,15 @@ import (
 	"time"
 
 	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestClientPool(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ClientPoolWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ClientPoolWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skip("Skipping test as DGDAO_TEST_ADDR is not set")
-			}
-
 			// Create a client with pool size 10
 			client, err := dg.NewClient(tc.uri, dg.WithPoolSize(10))
 			require.NoError(t, err)
@@ -116,28 +99,10 @@ func TestClientPool(t *testing.T) {
 }
 
 func TestClientPoolStress(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ClientPoolStressWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ClientPoolStressWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skip("Skipping test as DGDAO_TEST_ADDR is not set")
-			}
-
 			// Create a client with pool size 10
 			client, err := dg.NewClient(tc.uri, dg.WithPoolSize(10))
 			require.NoError(t, err)
@@ -211,28 +176,10 @@ func TestClientPoolStress(t *testing.T) {
 }
 
 func TestClientPoolMisuse(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ClientPoolMisuseWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ClientPoolMisuseWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skip("Skipping test as DGDAO_TEST_ADDR is not set")
-			}
-
 			// Create a client with pool size 10
 			client, err := dg.NewClient(tc.uri, dg.WithPoolSize(10))
 			require.NoError(t, err)
@@ -246,6 +193,10 @@ func TestClientPoolMisuse(t *testing.T) {
 }
 
 func TestLocalClientSingleton(t *testing.T) {
+	if os.Getenv("DGDAO_TEST_SERVER") == "1" {
+		t.Skip("embedded engine singleton")
+	}
+
 	path := GetTempDir(t)
 	client, err := dg.NewClient("file://" + path)
 	require.NoError(t, err)
@@ -263,20 +214,21 @@ func TestLocalClientSingleton(t *testing.T) {
 
 func TestRemoteClientAccess(t *testing.T) {
 
-	if os.Getenv("DGDAO_TEST_ADDR") == "" {
+	uri := dgtest.ServerURI(t)
+	if uri == "" {
 		t.Skip("Skipping test as DGDAO_TEST_ADDR is not set")
 	}
 
-	client, err := dg.NewClient("dgraph://" + os.Getenv("DGDAO_TEST_ADDR"))
+	client, err := dg.NewClient(uri)
 	require.NoError(t, err)
 	defer client.Close()
 
-	client2, err := dg.NewClient("dgraph://" + os.Getenv("DGDAO_TEST_ADDR"))
+	client2, err := dg.NewClient(uri)
 	require.NoError(t, err)
 	require.Equal(t, client, client2, "Expected the same client instance")
 	defer client2.Close()
 
-	client3, err := dg.NewClient("dgraph://"+os.Getenv("DGDAO_TEST_ADDR"), dg.WithAutoSchema(true))
+	client3, err := dg.NewClient(uri, dg.WithAutoSchema(true))
 	require.NoError(t, err)
 	require.NotEqual(t, client, client3, "Expected a different client instance")
 	defer client3.Close()
@@ -306,28 +258,10 @@ func TestRemoteClientAccess(t *testing.T) {
 }
 
 func TestClientValidator(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ValidatorWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ValidatorWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skip("Skipping test as DGDAO_TEST_ADDR is not set")
-			}
-
 			// Create a validator instance
 			validate := dg.NewValidator()
 
@@ -356,7 +290,7 @@ func TestClientValidator(t *testing.T) {
 				Tags:  []string{"developer", "golang"},
 			}
 
-			err = client.Insert(ctx, validUser)
+			err = client.Mutate(ctx, validUser)
 			require.NoError(t, err)
 
 			// Test invalid user - name too short
@@ -366,7 +300,7 @@ func TestClientValidator(t *testing.T) {
 				Age:   25,
 			}
 
-			err = client.Insert(ctx, invalidUser)
+			err = client.Mutate(ctx, invalidUser)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "Name")
 
@@ -377,7 +311,7 @@ func TestClientValidator(t *testing.T) {
 				Age:   28,
 			}
 
-			err = client.Insert(ctx, invalidUser2)
+			err = client.Mutate(ctx, invalidUser2)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "Email")
 
@@ -388,7 +322,7 @@ func TestClientValidator(t *testing.T) {
 				Age:   150, // Too high (max=130)
 			}
 
-			err = client.Insert(ctx, invalidUser3)
+			err = client.Mutate(ctx, invalidUser3)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "Age")
 
@@ -400,7 +334,7 @@ func TestClientValidator(t *testing.T) {
 				Age:   31,
 			}
 
-			err = client.Update(ctx, updateUser)
+			err = client.Mutate(ctx, updateUser)
 			require.NoError(t, err)
 
 			// Test update with invalid data
@@ -411,7 +345,7 @@ func TestClientValidator(t *testing.T) {
 				Age:   31,
 			}
 
-			err = client.Update(ctx, invalidUpdate)
+			err = client.Mutate(ctx, invalidUpdate)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "Name")
 		})
@@ -452,4 +386,15 @@ func TestClientInvalidNamespace(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReopenClosedClient(t *testing.T) {
+	uri := dgtest.URI(t)
+	first, err := dg.NewClient(uri)
+	require.NoError(t, err)
+	first.Close()
+	second, err := dg.NewClient(uri)
+	require.NoError(t, err)
+	defer second.Close()
+	require.NotEqual(t, first, second)
 }

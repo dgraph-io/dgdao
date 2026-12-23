@@ -11,39 +11,16 @@ import (
 	"github.com/dgraph-io/dgdao"
 )
 
-// Client provides type-safe CRUD and query operations over records of type T.
-// T is the record struct (for example record.Actor); dgdao reflects over the
-// struct's dgraph/json tags, so T needs no constraint.
-//
-// conn is the narrow dgdao.ClientCore data-ops surface, so one Client[T]
-// serves both modes: bound to a connection client (NewClient) or scoped to a
-// transaction (InTxn). Neither mode exposes connection lifecycle or
-// transaction entry; start transactions on the untyped connection client's
-// NewTxn.
-type Client[T any] struct {
-	conn dgdao.ClientCore
-}
+// Client provides type-safe operations on records of type T.
+type Client[T any] struct{ conn dgdao.ClientCore }
 
-// NewClient binds a Client[T] to conn — the full connection client or a
-// transaction-scoped *dgdao.ClientTxn.
-func NewClient[T any](conn dgdao.ClientCore) *Client[T] {
-	return &Client[T]{conn: conn}
-}
+// NewClient binds a record type to conn.
+func NewClient[T any](conn dgdao.ClientCore) *Client[T] { return &Client[T]{conn: conn} }
 
-// InTxn returns a Client[T] whose reads and writes run within tx. It binds
-// the typed client to the transaction-scoped dgdao.InTxn(tx): typed writes
-// (Insert, Update, Upsert, GetOrInsert, GetAndDelete, Delete) stage on tx and
-// land on tx.Commit, and typed queries execute on tx's read-set.
-//
-// This is what makes a guarded read-then-delete correct across the typed
-// layer. A Query built from the returned client runs its WhereEdge pre-pass
-// through the same tx — the pre-pass reads through the client's conn, which
-// is now tx — so the edge-match var block and the data block resolve against
-// one transactional read-set. Were the pre-pass to read on a fresh
-// connection, its read-set would split from the delete's, and a concurrent
-// edge change could slip between the two without aborting the transaction.
-func (c *Client[T]) InTxn(tx *dgdao.Txn) *Client[T] {
-	return &Client[T]{conn: dgdao.InTxn(tx)}
+// InTxn borrows tx for every operation, including edge queries.
+func (c *Client[T]) InTxn(tx *dgdao.Txn) *ClientTxn[T] {
+	bound := dgdao.InTxn(tx)
+	return &ClientTxn[T]{client: NewClient[T](txnCore{bound}), ctx: bound.Context()}
 }
 
 // Get loads the T with the given UID.
@@ -57,18 +34,11 @@ func (c *Client[T]) Get(ctx context.Context, uid string) (rec *T, err error) {
 	return &out, nil
 }
 
-// Insert inserts a new T. dgdao writes the assigned UID back into rec.
-func (c *Client[T]) Insert(ctx context.Context, rec *T) (err error) {
-	ctx, span := currentTracer().StartSpan(ctx, "insert", entityName[T]())
+// Mutate sets the supplied fields and writes a newly assigned UID back to rec.
+func (c *Client[T]) Mutate(ctx context.Context, rec *T) (err error) {
+	ctx, span := currentTracer().StartSpan(ctx, "mutate", entityName[T]())
 	defer func() { span.End(err) }()
-	return c.conn.Insert(ctx, rec)
-}
-
-// Update modifies an existing T (must have its UID set).
-func (c *Client[T]) Update(ctx context.Context, rec *T) (err error) {
-	ctx, span := currentTracer().StartSpan(ctx, "update", entityName[T]())
-	defer func() { span.End(err) }()
-	return c.conn.Update(ctx, rec)
+	return c.conn.Mutate(ctx, rec)
 }
 
 // Upsert inserts or updates rec, matching against predicates. With no
@@ -115,11 +85,11 @@ func (c *Client[T]) GetAndDelete(ctx context.Context, key any, predicates ...str
 	return &out, true, nil
 }
 
-// Delete removes the T with the given UID.
-func (c *Client[T]) Delete(ctx context.Context, uid string) (err error) {
-	ctx, span := currentTracer().StartSpan(ctx, "delete", entityName[T]())
+// DeleteNode removes the T with the given UID.
+func (c *Client[T]) DeleteNode(ctx context.Context, uid string) (err error) {
+	ctx, span := currentTracer().StartSpan(ctx, "deleteNode", entityName[T]())
 	defer func() { span.End(err) }()
-	return c.conn.Delete(ctx, []string{uid})
+	return c.conn.DeleteNode(ctx, uid)
 }
 
 // Query returns a typed query builder for T. conn and ctx are carried so the
@@ -141,3 +111,6 @@ func (c *Client[T]) QueryRaw(ctx context.Context, q string, vars map[string]stri
 // defaultPageSize is the page size Query.IterNodes uses to page through
 // results.
 const defaultPageSize = 50
+
+// Mutation starts explicit field changes for one or more records.
+func (c *Client[T]) Mutation(ctx context.Context) *dgdao.Mutation { return c.conn.Mutation(ctx) }

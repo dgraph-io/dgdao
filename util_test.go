@@ -6,7 +6,6 @@
 package dgdao_test
 
 import (
-	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/go-logr/stdr"
 	"github.com/stretchr/testify/require"
 )
@@ -42,20 +42,7 @@ func CreateTestClient(t *testing.T, uri string) (dg.Client, func()) {
 	client, err := dg.NewClient(uri, dg.WithAutoSchema(true), dg.WithLogger(logger))
 	require.NoError(t, err)
 
-	// Drop all data at test START to ensure clean state
-	// (handles case where previous test run was interrupted)
-	if strings.HasPrefix(uri, "dgraph://") {
-		err = client.DropAll(context.Background())
-		if err != nil {
-			t.Logf("Warning: failed to drop data at test start: %v", err)
-		}
-	}
-
 	cleanup := func() {
-		err := client.DropAll(context.Background())
-		if err != nil {
-			t.Error(err)
-		}
 		client.Close()
 
 		// Properly shutdown the engine and reset the singleton state
@@ -99,15 +86,10 @@ func GetTempDir(t *testing.T) string {
 	return t.TempDir()
 }
 
-// SetupTestEnv configures the environment variables for tests.
-// This is particularly useful when debugging tests in an IDE.
-func SetupTestEnv(logLevel int) {
-	// Only set these if they're not already set in the environment
-	if os.Getenv("DGDAO_TEST_ADDR") == "" {
-		os.Setenv("DGDAO_TEST_ADDR", "localhost:9080")
+// testURICases selects the configured backend for the client test matrix.
+func testURICases(t *testing.T) []struct{ name, uri string } {
+	if uri := dgtest.ServerURI(t); uri != "" {
+		return []struct{ name, uri string }{{"DgraphURI", uri}}
 	}
-	if os.Getenv("DGDAO_TEST_LOG_LEVEL") == "" {
-		// Uncomment to enable verbose logging during debugging
-		os.Setenv("DGDAO_TEST_LOG_LEVEL", strconv.Itoa(logLevel))
-	}
+	return []struct{ name, uri string }{{"FileURI", "file://" + GetTempDir(t)}}
 }

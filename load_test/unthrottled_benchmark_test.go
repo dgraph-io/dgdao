@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/go-logr/stdr"
 	"github.com/stretchr/testify/require"
 )
@@ -87,8 +88,7 @@ func runDgdaoUnthrottled(t *testing.T, config UnthrottledConfig) {
 	stdLogger := log.New(os.Stdout, "", log.LstdFlags)
 	logger := stdr.NewWithOptions(stdLogger, stdr.Options{LogCaller: stdr.All}).WithName("unthrottled-benchmark")
 
-	tempDir := t.TempDir()
-	uri := "file://" + tempDir
+	uri := dgtest.URI(t)
 	client, err := dgdao.NewClient(
 		uri,
 		dgdao.WithAutoSchema(false),
@@ -145,7 +145,7 @@ func runDgdaoUnthrottled(t *testing.T, config UnthrottledConfig) {
 					}
 
 					start := time.Now()
-					err := client.Insert(ctx, entities)
+					err := client.Mutate(ctx, entities)
 					duration := time.Since(start)
 
 					if err == nil {
@@ -204,7 +204,7 @@ func runDgdaoUnthrottled(t *testing.T, config UnthrottledConfig) {
 
 					if len(entities) > 0 {
 						start := time.Now()
-						err := client.Update(ctx, entities)
+						err := client.Mutate(ctx, entities)
 						duration := time.Since(start)
 						if err != nil && !isCancellationError(err) {
 							// Only log non-cancellation errors
@@ -249,7 +249,7 @@ func runDgdaoUnthrottled(t *testing.T, config UnthrottledConfig) {
 					}
 
 					start := time.Now()
-					err := client.Delete(ctx, uids)
+					err := client.DeleteNode(ctx, uids...)
 					duration := time.Since(start)
 
 					if err == nil {

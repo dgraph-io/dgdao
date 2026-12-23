@@ -402,9 +402,9 @@ func injectShadowVectors(ctx context.Context,
 			// Empty + omitempty means the caller didn't set this field on a partial
 			// update. The primary predicate is omitted from the JSON mutation (so
 			// Dgraph never sees `fn_doc` and the existing string is preserved); the
-			// shadow vector must follow the same lifecycle, otherwise partial Updates
+			// shadow vector must follow the same lifecycle, otherwise partial writes
 			// (e.g. setting just an edge predicate) silently wipe vectors written by
-			// a prior Insert/Upsert. To explicitly clear a SimString, drop omitempty
+			// a prior write. To explicitly clear a SimString, drop omitempty
 			// so the empty value reaches Dgraph and we delete the shadow vec below.
 			if textVal == "" && hasOmitempty {
 				continue

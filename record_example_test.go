@@ -42,7 +42,7 @@ func ExampleSchema() {
 	builder := &ActorBuilder{actor: &Actor{Name: "Sigourney Weaver"}}
 
 	// Insert the wrapper; the client unwraps it to the Actor record.
-	if err := client.Insert(ctx, builder); err != nil {
+	if err := client.Mutate(ctx, builder); err != nil {
 		panic(err)
 	}
 	fmt.Println(builder.actor.Name)

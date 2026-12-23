@@ -75,8 +75,7 @@ type User struct {
 
 The validator will automatically run before these operations:
 
-- `Insert()` - Validates structs before insertion
-- `Update()` - Validates structs before update
+- `Mutate()` - Validates structs before creation or modification
 - `Upsert()` - Validates structs before upsert
 - `GetOrInsert()` - Validates structs before the insert-if-absent write
 
@@ -88,7 +87,7 @@ user := &User{
     Status: "active",
 }
 
-err := client.Insert(ctx, user)
+err := client.Mutate(ctx, user)
 if err != nil {
     // Handle validation errors
     log.Printf("Validation failed: %v", err)
@@ -128,7 +127,7 @@ When validation fails, the operation returns the validation error from the valid
 can check for specific validation errors:
 
 ```go
-err := client.Insert(ctx, user)
+err := client.Mutate(ctx, user)
 if err != nil {
     // Check if it's a validation error
     if validationErrors, ok := err.(validator.ValidationErrors); ok {

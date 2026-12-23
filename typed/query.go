@@ -19,7 +19,7 @@ import (
 	"github.com/dolan-in/dgman/v2"
 )
 
-// ErrDetachedQuery is returned by a terminal (Nodes, First, NodesAndCount,
+// ErrDetachedQuery is returned by a terminal (Node, Nodes, FetchNode, FetchNodes, NodesAndCount,
 // IterNodes) called on a detached query — one built with NewDetachedQuery,
 // which has no connection and no underlying dgman query. A detached query
 // exists only to capture a filter sub-scope for OrGroup or WhereEdge; it has no
@@ -42,7 +42,7 @@ const (
 // Query is a fluent, type-safe query builder over records of type T. Builder
 // methods return *Query[T] for chaining, except As, Var, and GroupBy, which
 // change the result shape and transition to *RawQuery; terminal methods
-// (Nodes, First, IterNodes) execute the query and decode typed results.
+// (Node, Nodes, FetchNode, FetchNodes, IterNodes) execute the query and decode typed results.
 //
 // A Query is single-use. Builder methods mutate the underlying query in place
 // and return the same *Query, so a Query value should be built as one chain
@@ -50,13 +50,13 @@ const (
 // variable and branch it into independent queries: every branch shares — and
 // keeps mutating — the same underlying query.
 //
-// Repeated builder calls do not all behave the same way. Limit, Offset, After,
+// Repeated builder calls do not all behave the same way. First, Offset, After,
 // Cascade, Name, RootFunc, and Vars overwrite: the last call wins. Filter,
 // OrderAsc, OrderDesc, and WhereEdge accumulate: each call adds to the query.
 // Accumulated Filter fragments AND together (see CombinedFilter, OrGroup).
 //
-// Limit and Offset additionally record the bounds that IterNodes pages
-// within — a Limit caps the rows it streams, an Offset is its start.
+// First and Offset additionally record the bounds that IterNodes pages
+// within — a First caps the rows it streams, an Offset is its start.
 type Query[T any] struct {
 	q       *dgman.Query
 	conn    dgdao.ClientCore // runs the WhereEdge pre-pass; set by Client.Query
@@ -194,11 +194,12 @@ func (qb *Query[T]) OrderDesc(clause string) *Query[T] {
 	return qb
 }
 
-// Limit caps the number of results. dgman names this First; it is renamed
-// here so it does not collide with the First terminal.
-func (qb *Query[T]) Limit(n int) *Query[T] {
+// First caps the number of results without executing the query.
+func (qb *Query[T]) First(n int) *Query[T] {
 	qb.limit = n
-	qb.q.First(n)
+	if qb.q != nil {
+		qb.q.First(n)
+	}
 	return qb
 }
 
@@ -309,10 +310,30 @@ func (qb *Query[T]) GroupBy(predicate string) *RawQuery {
 	return &RawQuery{q: qb.q}
 }
 
-// Nodes executes the query and returns all matching records.
-func (qb *Query[T]) Nodes() (out []T, err error) {
+// Nodes replaces the records in dst, retaining its capacity when possible.
+func (qb *Query[T]) Nodes(dst *[]T) error {
+	if dst == nil {
+		return errors.New("typed: Nodes requires a slice pointer")
+	}
+	rows, err := qb.FetchNodes()
+	if err != nil {
+		return err
+	}
+	if cap(*dst) >= len(rows) && *dst != nil {
+		*dst = append((*dst)[:0], rows...)
+	} else {
+		*dst = rows
+	}
+	return nil
+}
+
+// FetchNodes returns all matching records.
+func (qb *Query[T]) FetchNodes() (out []T, err error) {
 	if qb.q == nil {
 		return nil, ErrDetachedQuery
+	}
+	if err := qb.ctx.Err(); err != nil {
+		return nil, err
 	}
 	_, span := currentTracer().StartSpan(qb.ctx, "query", entityName[T]())
 	defer func() { span.End(err) }()
@@ -326,36 +347,41 @@ func (qb *Query[T]) Nodes() (out []T, err error) {
 	return out, nil
 }
 
-// First executes the query with an implicit Limit(1) and returns the first
-// record, or (nil, nil) if the query matched no rows.
-func (qb *Query[T]) First() (rec *T, err error) {
+// Node checks for a match and optionally replaces the record in dst.
+func (qb *Query[T]) Node(dst ...*T) error {
+	if len(dst) > 1 || (len(dst) == 1 && dst[0] == nil) {
+		return errors.New("typed: Node accepts at most one non-nil destination")
+	}
+	rec, err := qb.FetchNode()
+	if err == nil && len(dst) == 1 {
+		*dst[0] = *rec
+	}
+	return err
+}
+
+// FetchNode returns the first matching record or dgdao.ErrNotFound.
+func (qb *Query[T]) FetchNode() (*T, error) {
 	if qb.q == nil {
 		return nil, ErrDetachedQuery
 	}
-	_, span := currentTracer().StartSpan(qb.ctx, "query", entityName[T]())
-	defer func() { span.End(err) }()
-	var out []T
-	if len(qb.edges) > 0 {
-		qb.q.First(1)
-		out, _, err = qb.runEdge(false)
-	} else {
-		err = qb.q.First(1).Nodes(&out)
-	}
+	qb.q.First(1)
+	defer qb.q.First(qb.limit)
+	rows, err := qb.FetchNodes()
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
-		return nil, nil
+	if len(rows) == 0 {
+		return nil, dgdao.ErrNotFound
 	}
-	return &out[0], nil
+	return &rows[0], nil
 }
 
 // IterNodes executes the query and returns an iterator over matching records,
 // paging transparently so a large result set is never materialized at once.
 //
-// IterNodes is a terminal operation: it drives Offset/Limit internally as it
+// IterNodes is a terminal operation: it drives Offset/First internally as it
 // pages and leaves the builder spent — do not call another terminal on the
-// same Query afterward. A Limit set on the query caps the total number of
+// same Query afterward. A First set on the query caps the total number of
 // rows streamed; an Offset is the starting point.
 //
 // With no WhereEdge constraints, every page executes against one read-only
@@ -375,6 +401,10 @@ func (qb *Query[T]) IterNodes() iter.Seq2[*T, error] {
 		defer func() { span.End(ferr) }()
 		remaining := qb.limit // 0 = unbounded
 		for off := qb.offset; ; off += defaultPageSize {
+			if ferr = qb.ctx.Err(); ferr != nil {
+				yield(nil, ferr)
+				return
+			}
 			size := defaultPageSize
 			if remaining > 0 && remaining < size {
 				size = remaining // shrink the last page so it can't overshoot the cap
@@ -401,7 +431,7 @@ func (qb *Query[T]) IterNodes() iter.Seq2[*T, error] {
 			}
 			if remaining > 0 {
 				if remaining -= len(page); remaining <= 0 {
-					return // hit the caller's Limit
+					return // hit the caller's First
 				}
 			}
 			if len(page) < size {
@@ -439,6 +469,9 @@ func (qb *Query[T]) All(depth int) *Query[T] {
 func (qb *Query[T]) NodesAndCount() (out []T, count int, err error) {
 	if qb.q == nil {
 		return nil, 0, ErrDetachedQuery
+	}
+	if err := qb.ctx.Err(); err != nil {
+		return nil, 0, err
 	}
 	_, span := currentTracer().StartSpan(qb.ctx, "query", entityName[T]())
 	defer func() { span.End(err) }()
@@ -538,7 +571,7 @@ func (qb *Query[T]) runEdge(withCount bool) (rows []T, count int, err error) {
 	}
 	raw, err := qb.conn.QueryRaw(qb.ctx, block.String(), qb.varsMap)
 	if err != nil {
-		return nil, 0, fmt.Errorf("typed: WhereEdge query: %w", err)
+		return nil, 0, err
 	}
 	var perBlock map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &perBlock); err != nil {

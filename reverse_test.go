@@ -7,7 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,29 +54,10 @@ type Department struct {
 }
 
 func TestReverseEdgeMutateFromTop(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "MutateFromTopWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "MutateFromTopWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -106,7 +86,7 @@ func TestReverseEdgeMutateFromTop(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, dept)
+			err := client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			// Verify UIDs were assigned
@@ -118,29 +98,10 @@ func TestReverseEdgeMutateFromTop(t *testing.T) {
 }
 
 func TestReverseEdgeQueryFromTop(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "QueryFromTopWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "QueryFromTopWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -149,10 +110,10 @@ func TestReverseEdgeQueryFromTop(t *testing.T) {
 			enrollment1 := &Enrollment{StudentID: "S001", Grade: "A"}
 			enrollment2 := &Enrollment{StudentID: "S002", Grade: "B"}
 
-			err := client.Insert(ctx, enrollment1)
+			err := client.Mutate(ctx, enrollment1)
 			require.NoError(t, err)
 
-			err = client.Insert(ctx, enrollment2)
+			err = client.Mutate(ctx, enrollment2)
 			require.NoError(t, err)
 
 			// Create course with enrollments (this should create in_course edges on enrollments)
@@ -162,7 +123,7 @@ func TestReverseEdgeQueryFromTop(t *testing.T) {
 				Enrollments: []*Enrollment{enrollment1, enrollment2},
 			}
 
-			err = client.Insert(ctx, course)
+			err = client.Mutate(ctx, course)
 			require.NoError(t, err)
 
 			// Verify forward edge was created: query enrollment and check in_course
@@ -179,7 +140,7 @@ func TestReverseEdgeQueryFromTop(t *testing.T) {
 				Courses: []*Course{course},
 			}
 
-			err = client.Insert(ctx, dept)
+			err = client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			// Query the department and verify reverse edges are populated
@@ -196,29 +157,10 @@ func TestReverseEdgeQueryFromTop(t *testing.T) {
 }
 
 func TestReverseEdgeQueryFromMiddle(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "QueryFromMiddleWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "QueryFromMiddleWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -240,7 +182,7 @@ func TestReverseEdgeQueryFromMiddle(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, dept)
+			err := client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			// Query a course directly
@@ -256,29 +198,10 @@ func TestReverseEdgeQueryFromMiddle(t *testing.T) {
 }
 
 func TestReverseEdgeNavigateFromBottom(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "NavigateFromBottomWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "NavigateFromBottomWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -299,7 +222,7 @@ func TestReverseEdgeNavigateFromBottom(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, dept)
+			err := client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			enrollmentUID := dept.Courses[0].Enrollments[0].UID
@@ -326,29 +249,10 @@ func TestReverseEdgeNavigateFromBottom(t *testing.T) {
 }
 
 func TestReverseEdgeAddCourseToExistingDepartment(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "AddCourseWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "AddCourseWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -368,7 +272,7 @@ func TestReverseEdgeAddCourseToExistingDepartment(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, dept)
+			err := client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			// Verify initial state: 1 course
@@ -418,29 +322,10 @@ func TestReverseEdgeAddCourseToExistingDepartment(t *testing.T) {
 }
 
 func TestReverseEdgeUpsert(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -454,7 +339,7 @@ func TestReverseEdgeUpsert(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, dept)
+			err := client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			originalUID := dept.UID
@@ -497,29 +382,10 @@ func TestReverseEdgeUpsert(t *testing.T) {
 }
 
 func TestReverseEdgeUpsertPreservesEdges(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpsertPreservesEdgesWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpsertPreservesEdgesWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -547,7 +413,7 @@ func TestReverseEdgeUpsertPreservesEdges(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, dept)
+			err := client.Mutate(ctx, dept)
 			require.NoError(t, err)
 
 			deptUID := dept.UID
@@ -577,29 +443,10 @@ func TestReverseEdgeUpsertPreservesEdges(t *testing.T) {
 }
 
 func TestInsertMultipleEntitiesWithReverseEdges(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertMultipleReverseWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertMultipleReverseWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -664,7 +511,7 @@ func TestInsertMultipleEntitiesWithReverseEdges(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, departments)
+			err := client.Mutate(ctx, departments)
 			require.NoError(t, err, "Insert slice of departments should succeed")
 
 			// Verify all departments got UIDs assigned
@@ -725,36 +572,17 @@ type FoafPerson struct {
 }
 
 func TestFriendOfFriendBidirectional(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "BidirectionalWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "BidirectionalWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			// Create Sally first
 			sally := &FoafPerson{Name: "Sally"}
-			err := client.Insert(ctx, sally)
+			err := client.Mutate(ctx, sally)
 			require.NoError(t, err)
 			require.NotEmpty(t, sally.UID, "Sally should have UID")
 
@@ -763,7 +591,7 @@ func TestFriendOfFriendBidirectional(t *testing.T) {
 				Name:    "Bob",
 				Friends: []*FoafPerson{sally},
 			}
-			err = client.Insert(ctx, bob)
+			err = client.Mutate(ctx, bob)
 			require.NoError(t, err)
 			require.NotEmpty(t, bob.UID, "Bob should have UID")
 
@@ -787,50 +615,31 @@ func TestFriendOfFriendBidirectional(t *testing.T) {
 }
 
 func TestFriendOfFriendChain(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ChainWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ChainWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			// Create chain: Alice -> Bob -> Carol -> Dave
 			dave := &FoafPerson{Name: "Dave"}
-			err := client.Insert(ctx, dave)
+			err := client.Mutate(ctx, dave)
 			require.NoError(t, err)
 
 			carol := &FoafPerson{Name: "Carol", Friends: []*FoafPerson{dave}}
-			err = client.Insert(ctx, carol)
+			err = client.Mutate(ctx, carol)
 			require.NoError(t, err)
 			require.NotEmpty(t, carol.UID, "Carol should have UID")
 
 			bob := &FoafPerson{Name: "Bob", Friends: []*FoafPerson{carol}}
-			err = client.Insert(ctx, bob)
+			err = client.Mutate(ctx, bob)
 			require.NoError(t, err)
 			require.NotEmpty(t, bob.UID, "Bob should have UID")
 
 			alice := &FoafPerson{Name: "Alice", Friends: []*FoafPerson{bob}}
-			err = client.Insert(ctx, alice)
+			err = client.Mutate(ctx, alice)
 			require.NoError(t, err)
 			require.NotEmpty(t, alice.UID, "Alice should have UID")
 
@@ -860,29 +669,10 @@ func TestFriendOfFriendChain(t *testing.T) {
 }
 
 func TestFriendOfFriendMutualFriends(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "MutualFriendsWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "MutualFriendsWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -893,17 +683,17 @@ func TestFriendOfFriendMutualFriends(t *testing.T) {
 			carol := &FoafPerson{Name: "Carol"}
 
 			for _, p := range []*FoafPerson{alice, bob, carol} {
-				err := client.Insert(ctx, p)
+				err := client.Mutate(ctx, p)
 				require.NoError(t, err)
 			}
 
 			// Alice and Bob both friend Carol
 			alice.Friends = []*FoafPerson{carol}
-			err := client.Insert(ctx, alice)
+			err := client.Mutate(ctx, alice)
 			require.NoError(t, err)
 
 			bob.Friends = []*FoafPerson{carol}
-			err = client.Insert(ctx, bob)
+			err = client.Mutate(ctx, bob)
 			require.NoError(t, err)
 
 			// Query Carol - should have both Alice and Bob in FriendsOf
@@ -925,29 +715,10 @@ func TestFriendOfFriendMutualFriends(t *testing.T) {
 }
 
 func TestFriendOfFriendChainEmbedded(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ChainEmbeddedWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ChainEmbeddedWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -970,7 +741,7 @@ func TestFriendOfFriendChainEmbedded(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, alice)
+			err := client.Mutate(ctx, alice)
 			require.NoError(t, err)
 
 			// Verify all UIDs assigned
@@ -1012,48 +783,29 @@ func TestFriendOfFriendChainEmbedded(t *testing.T) {
 }
 
 func TestFriendOfFriendQueryByName(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "QueryByNameWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "QueryByNameWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			// Build chain: Alice -> Bob -> Carol -> Dave
 			dave := &FoafPerson{Name: "Dave"}
-			err := client.Insert(ctx, dave)
+			err := client.Mutate(ctx, dave)
 			require.NoError(t, err)
 
 			carol := &FoafPerson{Name: "Carol", Friends: []*FoafPerson{dave}}
-			err = client.Insert(ctx, carol)
+			err = client.Mutate(ctx, carol)
 			require.NoError(t, err)
 
 			bob := &FoafPerson{Name: "Bob", Friends: []*FoafPerson{carol}}
-			err = client.Insert(ctx, bob)
+			err = client.Mutate(ctx, bob)
 			require.NoError(t, err)
 
 			alice := &FoafPerson{Name: "Alice", Friends: []*FoafPerson{bob}}
-			err = client.Insert(ctx, alice)
+			err = client.Mutate(ctx, alice)
 			require.NoError(t, err)
 
 			// Query Carol by name

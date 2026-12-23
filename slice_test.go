@@ -7,7 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,29 +42,10 @@ type MovieWithPointerSlice struct {
 // TestValueTypeSliceInsertAndQuery tests that []T (value-type slice) fields
 // round-trip correctly through insert and query.
 func TestValueTypeSliceInsertAndQuery(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ValueTypeSliceWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ValueTypeSliceWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -80,7 +60,7 @@ func TestValueTypeSliceInsertAndQuery(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, &movie)
+			err := client.Mutate(ctx, &movie)
 			require.NoError(t, err, "Insert with []Genre should succeed")
 			require.NotEmpty(t, movie.UID, "Movie UID should be assigned")
 			// Verify that nested Genre UIDs were assigned
@@ -114,29 +94,10 @@ func TestValueTypeSliceInsertAndQuery(t *testing.T) {
 // TestPointerTypeSliceInsertAndQuery tests that []*T (pointer-type slice) fields
 // round-trip correctly through insert and query (baseline for comparison).
 func TestPointerTypeSliceInsertAndQuery(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PointerTypeSliceWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PointerTypeSliceWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -151,7 +112,7 @@ func TestPointerTypeSliceInsertAndQuery(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, &movie)
+			err := client.Mutate(ctx, &movie)
 			require.NoError(t, err, "Insert with []*Genre should succeed")
 			require.NotEmpty(t, movie.UID, "Movie UID should be assigned")
 			for i, g := range movie.Genres {
@@ -184,29 +145,10 @@ func TestPointerTypeSliceInsertAndQuery(t *testing.T) {
 // TestValueTypeSliceParity compares behavior of []T and []*T to confirm they
 // produce equivalent results when round-tripped through dgdao.
 func TestValueTypeSliceParity(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "SliceParityWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "SliceParityWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -221,7 +163,7 @@ func TestValueTypeSliceParity(t *testing.T) {
 					{Name: "Romance"},
 				},
 			}
-			err := client.Insert(ctx, &valueMovie)
+			err := client.Mutate(ctx, &valueMovie)
 			require.NoError(t, err, "Insert with []Genre should succeed")
 			require.NotEmpty(t, valueMovie.UID)
 
@@ -234,7 +176,7 @@ func TestValueTypeSliceParity(t *testing.T) {
 					{Name: "Thriller"},
 				},
 			}
-			err = client.Insert(ctx, &ptrMovie)
+			err = client.Mutate(ctx, &ptrMovie)
 			require.NoError(t, err, "Insert with []*Genre should succeed")
 			require.NotEmpty(t, ptrMovie.UID)
 
@@ -283,29 +225,10 @@ func TestValueTypeSliceParity(t *testing.T) {
 
 // TestValueTypeSliceUpdate tests that updating a struct with []T slice works.
 func TestValueTypeSliceUpdate(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ValueTypeSliceUpdateWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ValueTypeSliceUpdateWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -318,13 +241,13 @@ func TestValueTypeSliceUpdate(t *testing.T) {
 					{Name: "Action"},
 				},
 			}
-			err := client.Insert(ctx, &movie)
+			err := client.Mutate(ctx, &movie)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, movie.UID)
 
 			// Update: add a new genre
 			movie.Genres = append(movie.Genres, Genre{Name: "Adventure"})
-			err = client.Update(ctx, &movie)
+			err = client.Mutate(ctx, &movie)
 			require.NoError(t, err, "Update with additional genre should succeed")
 
 			// Verify the update
@@ -345,29 +268,10 @@ func TestValueTypeSliceUpdate(t *testing.T) {
 
 // TestValueTypeSliceEmpty tests behavior with empty []T slices.
 func TestValueTypeSliceEmpty(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "EmptyValueSliceWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "EmptyValueSliceWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -377,7 +281,7 @@ func TestValueTypeSliceEmpty(t *testing.T) {
 			movie := MovieWithValueSlice{
 				Title: "No Genre Movie",
 			}
-			err := client.Insert(ctx, &movie)
+			err := client.Mutate(ctx, &movie)
 			require.NoError(t, err, "Insert with nil genres should succeed")
 			require.NotEmpty(t, movie.UID)
 

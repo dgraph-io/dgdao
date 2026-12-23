@@ -31,27 +31,12 @@ import (
 type Client interface {
 	ClientCore
 
-	// NewTxn starts a validated, deferred-commit read-write transaction.
-	// Unlike Insert/Upsert/Update, which commit per call, the returned Txn
-	// stages several mutations and deletes and commits them together on
-	// Commit. Validated writes and reads run through the transaction-scoped
-	// ClientTxn from InTxn; the Txn itself carries the transaction's
-	// lifecycle and graph-primitive deletes. The caller must call Commit or
-	// Discard.
+	// NewTxn binds reads and writes to ctx. Defer Discard and check the result of Commit.
+	// Only the server supports rollback across writes.
 	NewTxn(ctx context.Context) *Txn
 
-	// InTxn returns the transaction-scoped client for tx — the curated
-	// ClientTxn whose reads join tx's read-set and whose writes stage on tx,
-	// landing only when tx.Commit is called. Every staged write runs the
-	// same defaults, validation, and unique-error translation as the
-	// single-shot methods. The passed tx must have been created by this
-	// client's NewTxn.
-	//
-	// Embedding note: unlike single-shot Insert/Upsert/Update, staged writes
-	// do not inject the dgraph:"embedding" shadow __vec predicates for
-	// SimString fields. A struct written only through a transaction keeps
-	// its primary text but gets no shadow vector until a later single-shot
-	// write recomputes one.
+	// InTxn borrows tx without exposing Commit or Discard.
+	// Transactional writes require an existing schema and omit shadow vectors.
 	InTxn(tx *Txn) *ClientTxn
 
 	// Close releases all resources used by the client.
@@ -107,7 +92,7 @@ type StructValidator interface {
 }
 
 // SelfValidator lets a type drive its own validation. When a value passed to
-// Insert, Upsert, or Update implements SelfValidator, the client calls
+// Mutate or Upsert implements SelfValidator, the client calls
 // ValidateWith instead of handing the value straight to the configured
 // StructValidator.
 //
@@ -121,7 +106,7 @@ type SelfValidator interface {
 }
 
 // Defaulter lets a model populate default field values before a write.
-// dgdao calls ApplyDefaults on the model in Insert, Upsert, Update, and
+// dgdao calls ApplyDefaults on the model in Mutate, Upsert, and
 // GetOrInsert, before validation, so a defaulted field can satisfy a
 // validate:"required" rule. Implementations set a field only when it is
 // the zero value, except monotonic fields set on every write.
@@ -254,7 +239,7 @@ func WithValidator(v StructValidator) ClientOpt {
 
 // WithEmbeddingProvider sets the EmbeddingProvider used to automatically generate
 // and maintain shadow float32vector predicates for SimString fields tagged with
-// `dgraph:"embedding"`. When set, Insert, Upsert, and Update operations will
+// `dgraph:"embedding"`. When set, Mutate and Upsert operations will
 // call the provider to embed any SimString values and persist the resulting
 // vectors alongside the primary string predicates.
 func WithEmbeddingProvider(p EmbeddingProvider) ClientOpt {
@@ -664,9 +649,9 @@ func (c client) validateOne(ctx context.Context, val reflect.Value) error {
 	return c.options.validator.StructCtx(ctx, iface)
 }
 
-// Insert implements inserting an object or slice of objects in the database.
+// Mutate writes the supplied fields and assigns missing UIDs.
 // Passed object must be a pointer to a struct with appropriate dgraph tags.
-func (c client) Insert(ctx context.Context, obj any) error {
+func (c client) Mutate(ctx context.Context, obj any) error {
 	obj = AsRecord(obj)
 	// Apply defaults before validation, so a defaulted field can satisfy a
 	// validate:"required" rule.
@@ -678,7 +663,7 @@ func (c client) Insert(ctx context.Context, obj any) error {
 		return err
 	}
 
-	return c.process(ctx, obj, "Insert", func(tx *dgman.TxnContext, obj any) ([]string, error) {
+	return c.process(ctx, obj, "Mutate", func(tx *dgman.TxnContext, obj any) ([]string, error) {
 		return tx.MutateBasic(obj)
 	})
 }
@@ -966,27 +951,8 @@ func isAbortedErr(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "aborted")
 }
 
-// Update implements updating an existing object in the database.
-// Passed object must be a pointer to a struct.
-func (c client) Update(ctx context.Context, obj any) error {
-	obj = AsRecord(obj)
-	// Apply defaults before validation, so a defaulted field can satisfy a
-	// validate:"required" rule.
-	if err := c.applyDefaults(ctx, obj); err != nil {
-		return err
-	}
-	// Validate struct before update
-	if err := c.validateStruct(ctx, obj); err != nil {
-		return err
-	}
-
-	return c.process(ctx, obj, "Update", func(tx *dgman.TxnContext, obj any) ([]string, error) {
-		return tx.MutateBasic(obj)
-	})
-}
-
-// Delete implements removing objects with the specified UIDs.
-func (c client) Delete(ctx context.Context, uids []string) error {
+// DeleteNode implements removing objects with the specified UIDs.
+func (c client) DeleteNode(ctx context.Context, uids ...string) error {
 	client, err := c.pool.get()
 	if err != nil {
 		c.logger.Error(err, "Failed to get client from pool")
@@ -1139,7 +1105,13 @@ func (c client) QueryRaw(ctx context.Context, q string, vars map[string]string) 
 
 // Close releases resources used by the client.
 func (c client) Close() {
-	// Add nil check to prevent panic if pool is nil
+	// Reopening the URI must not reuse a closed pool or its cached schema.
+	clientMapLock.Lock()
+	key := c.key()
+	if current, ok := clientMap[key].(client); ok && current.pool == c.pool {
+		delete(clientMap, key)
+	}
+	clientMapLock.Unlock()
 	if c.pool != nil {
 		c.pool.close()
 	}

@@ -40,7 +40,7 @@ func main() {
 	}
 
 	ctx := context.Background()
-	err = client.Insert(ctx, &entity)
+	err = client.Mutate(ctx, &entity)
 
 	if err != nil {
 		panic(err)

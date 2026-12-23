@@ -25,7 +25,7 @@ func ExampleClient_WithRetry() {
 	entity := &RetryEntity{Name: "alice", Value: 1}
 
 	err := client.WithRetry(ctx, dgdao.DefaultRetryPolicy, func() error {
-		return client.Insert(ctx, entity)
+		return client.Mutate(ctx, entity)
 	})
 	if err != nil {
 		panic(err)
@@ -48,6 +48,6 @@ func ExampleRetryPolicy() {
 
 	ctx := context.Background()
 	_ = client.WithRetry(ctx, policy, func() error {
-		return client.Insert(ctx, &RetryEntity{Name: "bob", Value: 2})
+		return client.Mutate(ctx, &RetryEntity{Name: "bob", Value: 2})
 	})
 }

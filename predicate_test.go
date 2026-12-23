@@ -7,7 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -61,29 +60,10 @@ type PredicateAuthor struct {
 // TestPredicateInsertAndGet tests that Insert + Get round-trips correctly
 // when predicate= differs from the json tag.
 func TestPredicateInsertAndGet(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PredicateInsertGetWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PredicateInsertGetWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -96,7 +76,7 @@ func TestPredicateInsertAndGet(t *testing.T) {
 				Rating:      8.7,
 			}
 
-			err := client.Insert(ctx, &film)
+			err := client.Mutate(ctx, &film)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, film.UID, "UID should be assigned")
 
@@ -120,29 +100,10 @@ func TestPredicateInsertAndGet(t *testing.T) {
 
 // TestPredicateUpdate tests that Update works correctly with predicate= fields.
 func TestPredicateUpdate(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PredicateUpdateWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PredicateUpdateWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -155,12 +116,12 @@ func TestPredicateUpdate(t *testing.T) {
 				Rating:      8.7,
 			}
 
-			err := client.Insert(ctx, &film)
+			err := client.Mutate(ctx, &film)
 			require.NoError(t, err, "Insert should succeed")
 
 			// Update the rating
 			film.Rating = 9.0
-			err = client.Update(ctx, &film)
+			err = client.Mutate(ctx, &film)
 			require.NoError(t, err, "Update should succeed")
 
 			var retrieved PredicateFilm
@@ -176,29 +137,10 @@ func TestPredicateUpdate(t *testing.T) {
 
 // TestPredicateUpsert tests that Upsert works correctly with predicate= fields.
 func TestPredicateUpsert(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PredicateUpsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PredicateUpsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -242,29 +184,10 @@ func TestPredicateUpsert(t *testing.T) {
 // TestPredicateQuery tests that Query with filters works correctly
 // when predicates differ from json tags.
 func TestPredicateQuery(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PredicateQueryWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PredicateQueryWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -288,7 +211,7 @@ func TestPredicateQuery(t *testing.T) {
 					Rating:      9.0,
 				},
 			}
-			err := client.Insert(ctx, films)
+			err := client.Mutate(ctx, films)
 			require.NoError(t, err, "Insert films should succeed")
 
 			// Query using predicate names (not json tag names) in filter.
@@ -324,29 +247,10 @@ func TestPredicateQuery(t *testing.T) {
 // and reverse edges with predicate=~<name> work correctly together.
 // This mirrors the pattern used by dgdaoGen (e.g. Film.genre / Genre.~genre).
 func TestPredicateReverseEdge(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PredicateReverseWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PredicateReverseWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -356,7 +260,7 @@ func TestPredicateReverseEdge(t *testing.T) {
 			author := &PredicateAuthor{
 				Name: "Tolkien",
 			}
-			err := client.Insert(ctx, author)
+			err := client.Mutate(ctx, author)
 			require.NoError(t, err, "Insert author should succeed")
 			require.NotEmpty(t, author.UID, "Author UID should be assigned")
 
@@ -372,11 +276,11 @@ func TestPredicateReverseEdge(t *testing.T) {
 				Author: author,
 			}
 
-			err = client.Insert(ctx, book1)
+			err = client.Mutate(ctx, book1)
 			require.NoError(t, err, "Insert book1 should succeed")
 			require.NotEmpty(t, book1.UID, "Book1 UID should be assigned")
 
-			err = client.Insert(ctx, book2)
+			err = client.Mutate(ctx, book2)
 			require.NoError(t, err, "Insert book2 should succeed")
 			require.NotEmpty(t, book2.UID, "Book2 UID should be assigned")
 
@@ -419,29 +323,10 @@ func TestPredicateReverseEdge(t *testing.T) {
 // TestPredicateReverseEdgeQuery tests querying entities that have reverse edges
 // with predicate=~<name>, and verifies filters work on the predicate names.
 func TestPredicateReverseEdgeQuery(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "PredicateReverseQueryWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "PredicateReverseQueryWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -451,9 +336,9 @@ func TestPredicateReverseEdgeQuery(t *testing.T) {
 			tolkien := &PredicateAuthor{Name: "Tolkien"}
 			asimov := &PredicateAuthor{Name: "Asimov"}
 
-			err := client.Insert(ctx, tolkien)
+			err := client.Mutate(ctx, tolkien)
 			require.NoError(t, err)
-			err = client.Insert(ctx, asimov)
+			err = client.Mutate(ctx, asimov)
 			require.NoError(t, err)
 
 			// Create books for each author
@@ -464,7 +349,7 @@ func TestPredicateReverseEdgeQuery(t *testing.T) {
 				{Title: "I, Robot", Year: 1950, Author: asimov},
 				{Title: "The Caves of Steel", Year: 1954, Author: asimov},
 			}
-			err = client.Insert(ctx, books)
+			err = client.Mutate(ctx, books)
 			require.NoError(t, err, "Insert books should succeed")
 
 			// Query authors and verify reverse edges are populated

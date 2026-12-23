@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgdao/typed"
 )
 
@@ -22,7 +23,7 @@ type jti struct {
 
 func newTypedConn(t *testing.T) dgdao.Client {
 	t.Helper()
-	conn, err := dgdao.NewClient("file://"+t.TempDir(), dgdao.WithAutoSchema(true))
+	conn, err := dgdao.NewClient(dgtest.URI(t), dgdao.WithAutoSchema(true))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestTypedGetAndDelete(t *testing.T) {
 	c := typed.NewClient[state](newTypedConn(t))
 	ctx := context.Background()
 
-	if err := c.Insert(ctx, &state{State: "s1", Secret: "shh"}); err != nil {
+	if err := c.Mutate(ctx, &state{State: "s1", Secret: "shh"}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -97,7 +98,7 @@ func TestTypedGetAndDelete(t *testing.T) {
 func TestGetAndDeleteSingleWinner(t *testing.T) {
 	c := typed.NewClient[state](newTypedConn(t))
 	ctx := context.Background()
-	if err := c.Insert(ctx, &state{State: "race", Secret: "one"}); err != nil {
+	if err := c.Mutate(ctx, &state{State: "race", Secret: "one"}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 

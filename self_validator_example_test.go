@@ -46,6 +46,6 @@ func ExampleSelfValidator() {
 	defer client.Close()
 
 	ctx := context.Background()
-	err := client.Insert(ctx, &Event{Name: "launch", Start: 10, End: 5})
+	err := client.Mutate(ctx, &Event{Name: "launch", Start: 10, End: 5})
 	fmt.Println(err != nil) // the rule rejects End < Start
 }

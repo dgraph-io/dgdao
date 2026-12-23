@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dolan-in/dgman/v2"
 )
 
@@ -50,7 +51,7 @@ type ivOwner struct {
 // is what keeps WhereEdge bounded regardless of how many roots match — the
 // concern that motivated replacing the eager client-side pre-pass.
 func TestEdgeBlocksRenderServerSideVar(t *testing.T) {
-	conn, err := dgdao.NewClient("file://"+t.TempDir(), dgdao.WithAutoSchema(true))
+	conn, err := dgdao.NewClient(dgtest.URI(t), dgdao.WithAutoSchema(true))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

@@ -10,10 +10,13 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgdao/typed"
 	"github.com/go-logr/logr/funcr"
+	"github.com/stretchr/testify/require"
 )
 
 // TestQuery_DetachedTerminalsReturnError verifies that executing a detached
@@ -21,11 +24,11 @@ import (
 // and WhereEdge, which has no connection — returns ErrDetachedQuery from every
 // terminal instead of nil-panicking on the absent underlying dgman query.
 func TestQuery_DetachedTerminalsReturnError(t *testing.T) {
-	if _, err := typed.NewDetachedQuery[widget]().Nodes(); !errors.Is(err, typed.ErrDetachedQuery) {
-		t.Errorf("Nodes() error = %v, want ErrDetachedQuery", err)
+	if _, err := typed.NewDetachedQuery[widget]().FetchNodes(); !errors.Is(err, typed.ErrDetachedQuery) {
+		t.Errorf("FetchNodes() error = %v, want ErrDetachedQuery", err)
 	}
-	if _, err := typed.NewDetachedQuery[widget]().First(); !errors.Is(err, typed.ErrDetachedQuery) {
-		t.Errorf("First() error = %v, want ErrDetachedQuery", err)
+	if _, err := typed.NewDetachedQuery[widget]().FetchNode(); !errors.Is(err, typed.ErrDetachedQuery) {
+		t.Errorf("FetchNode() error = %v, want ErrDetachedQuery", err)
 	}
 	if _, _, err := typed.NewDetachedQuery[widget]().NodesAndCount(); !errors.Is(err, typed.ErrDetachedQuery) {
 		t.Errorf("NodesAndCount() error = %v, want ErrDetachedQuery", err)
@@ -62,7 +65,7 @@ func newCountingConn(t *testing.T, count *int) dgdao.Client {
 			*count++
 		}
 	}, funcr.Options{Verbosity: 3})
-	conn, err := dgdao.NewClient("file://"+t.TempDir(),
+	conn, err := dgdao.NewClient(dgtest.URI(t),
 		dgdao.WithAutoSchema(true), dgdao.WithLogger(logger))
 	if err != nil {
 		t.Fatalf("dgdao.NewClient: %v", err)
@@ -75,12 +78,12 @@ func TestQuery_NodesReturnsAll(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	for _, n := range []string{"a", "b", "c"} {
-		if err := c.Insert(ctx, &widget{Name: n}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: n}); err != nil {
 			t.Fatalf("Add %s: %v", n, err)
 		}
 	}
 
-	got, err := c.Query(ctx).Nodes()
+	got, err := c.Query(ctx).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
@@ -93,28 +96,28 @@ func TestQuery_LimitCapsResults(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	for i := range 5 {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
 
-	got, err := c.Query(ctx).Limit(2).Nodes()
+	got, err := c.Query(ctx).First(2).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
 	if len(got) != 2 {
-		t.Fatalf("Limit(2) returned %d records, want 2", len(got))
+		t.Fatalf("First(2) returned %d records, want 2", len(got))
 	}
 }
 
 func TestQuery_FirstReturnsAMatch(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
-	if err := c.Insert(ctx, &widget{Name: "only", Qty: 7}); err != nil {
+	if err := c.Mutate(ctx, &widget{Name: "only", Qty: 7}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
-	got, err := c.Query(ctx).First()
+	got, err := c.Query(ctx).FetchNode()
 	if err != nil {
 		t.Fatalf("First: %v", err)
 	}
@@ -123,13 +126,13 @@ func TestQuery_FirstReturnsAMatch(t *testing.T) {
 	}
 }
 
-func TestQuery_FirstNoMatchReturnsNilNil(t *testing.T) {
+func TestQuery_FetchNodeNoMatchReturnsNotFound(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 
-	got, err := c.Query(ctx).First()
-	if err != nil {
-		t.Fatalf("First on empty: unexpected error %v", err)
+	got, err := c.Query(ctx).FetchNode()
+	if !errors.Is(err, dgdao.ErrNotFound) {
+		t.Fatalf("FetchNode on empty: unexpected error %v", err)
 	}
 	if got != nil {
 		t.Fatalf("First on empty returned %+v, want nil", got)
@@ -139,7 +142,7 @@ func TestQuery_FirstNoMatchReturnsNilNil(t *testing.T) {
 func TestQuery_BuilderChainCompilesAndRuns(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
-	if err := c.Insert(ctx, &widget{Name: "x", Qty: 1}); err != nil {
+	if err := c.Mutate(ctx, &widget{Name: "x", Qty: 1}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -147,9 +150,9 @@ func TestQuery_BuilderChainCompilesAndRuns(t *testing.T) {
 	_, err := c.Query(ctx).
 		OrderAsc("qty").
 		Offset(0).
-		Limit(10).
+		First(10).
 		Cascade().
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("builder chain Nodes: %v", err)
 	}
@@ -168,13 +171,13 @@ func TestQuery_Filter(t *testing.T) {
 
 	// Insert three widgets with distinct names.
 	for _, name := range []string{"alpha", "beta", "gamma"} {
-		if err := c.Insert(ctx, &widget{Name: name}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: name}); err != nil {
 			t.Fatalf("Add %s: %v", name, err)
 		}
 	}
 
 	// Filter to exactly those whose name equals "beta" (index=exact allows eq()).
-	got, err := c.Query(ctx).Filter(`eq(name, "beta")`).Nodes()
+	got, err := c.Query(ctx).Filter(`eq(name, "beta")`).FetchNodes()
 	if err != nil {
 		t.Fatalf("Filter Nodes: %v", err)
 	}
@@ -196,7 +199,7 @@ func TestQuery_FilterAccumulatesWithAnd(t *testing.T) {
 		{Name: "beta", Qty: 9},
 		{Name: "beta", Qty: 1},
 	} {
-		if err := c.Insert(ctx, &w); err != nil {
+		if err := c.Mutate(ctx, &w); err != nil {
 			t.Fatalf("Add %+v: %v", w, err)
 		}
 	}
@@ -207,7 +210,7 @@ func TestQuery_FilterAccumulatesWithAnd(t *testing.T) {
 	got, err := c.Query(ctx).
 		Filter(`eq(name, "beta")`).
 		Filter(`ge(qty, "5")`).
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("Filter Nodes: %v", err)
 	}
@@ -260,7 +263,7 @@ func TestQuery_OrGroup(t *testing.T) {
 		{Name: "beta", Qty: 9},
 		{Name: "gamma", Qty: 1},
 	} {
-		if err := c.Insert(ctx, &w); err != nil {
+		if err := c.Mutate(ctx, &w); err != nil {
 			t.Fatalf("Add %+v: %v", w, err)
 		}
 	}
@@ -269,7 +272,7 @@ func TestQuery_OrGroup(t *testing.T) {
 	got, err := c.Query(ctx).OrGroup(
 		typed.NewDetachedQuery[widget]().Filter(`eq(name, "alpha")`),
 		typed.NewDetachedQuery[widget]().Filter(`eq(name, "gamma")`),
-	).Nodes()
+	).FetchNodes()
 	if err != nil {
 		t.Fatalf("OrGroup Nodes: %v", err)
 	}
@@ -283,7 +286,7 @@ func TestQuery_OrGroup(t *testing.T) {
 		OrGroup(
 			typed.NewDetachedQuery[widget]().Filter(`eq(name, "alpha")`),
 			typed.NewDetachedQuery[widget]().Filter(`eq(name, "gamma")`),
-		).Nodes()
+		).FetchNodes()
 	if err != nil {
 		t.Fatalf("AND-of-OR Nodes: %v", err)
 	}
@@ -300,13 +303,13 @@ func TestQuery_OrderAscDesc(t *testing.T) {
 	// stable natural ordering cannot hide a missing sort.
 	qtys := []int{30, 10, 50, 20, 40}
 	for i, q := range qtys {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: q}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: q}); err != nil {
 			t.Fatalf("Add widget[%d]: %v", i, err)
 		}
 	}
 
 	// Ascending.
-	asc, err := c.Query(ctx).OrderAsc("qty").Nodes()
+	asc, err := c.Query(ctx).OrderAsc("qty").FetchNodes()
 	if err != nil {
 		t.Fatalf("OrderAsc Nodes: %v", err)
 	}
@@ -321,7 +324,7 @@ func TestQuery_OrderAscDesc(t *testing.T) {
 	}
 
 	// Descending.
-	desc, err := c.Query(ctx).OrderDesc("qty").Nodes()
+	desc, err := c.Query(ctx).OrderDesc("qty").FetchNodes()
 	if err != nil {
 		t.Fatalf("OrderDesc Nodes: %v", err)
 	}
@@ -343,14 +346,14 @@ func TestQuery_OffsetSkipsResults(t *testing.T) {
 	// Five widgets with distinct, deliberately unsorted Qty values.
 	qtys := []int{40, 10, 50, 20, 30}
 	for i, q := range qtys {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: q}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: q}); err != nil {
 			t.Fatalf("Add widget[%d]: %v", i, err)
 		}
 	}
 
 	// Ordering ascending by qty gives 10,20,30,40,50; Offset(2) drops the
 	// first two, so 3 rows remain and the first is the 3rd-smallest (30).
-	got, err := c.Query(ctx).OrderAsc("qty").Offset(2).Nodes()
+	got, err := c.Query(ctx).OrderAsc("qty").Offset(2).FetchNodes()
 	if err != nil {
 		t.Fatalf("Offset Nodes: %v", err)
 	}
@@ -367,13 +370,13 @@ func TestQuery_AfterCursor(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	for i := range 5 {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
 
 	// First pass: grab all rows so we can pick a non-last cursor UID.
-	all, err := c.Query(ctx).Nodes()
+	all, err := c.Query(ctx).FetchNodes()
 	if err != nil {
 		t.Fatalf("first Nodes: %v", err)
 	}
@@ -383,7 +386,7 @@ func TestQuery_AfterCursor(t *testing.T) {
 	cursor := all[1].UID // a non-last row
 
 	// After(cursor) uses default UID ordering to skip past the cursor node.
-	got, err := c.Query(ctx).After(cursor).Nodes()
+	got, err := c.Query(ctx).After(cursor).FetchNodes()
 	if err != nil {
 		t.Fatalf("After Nodes: %v", err)
 	}
@@ -407,18 +410,18 @@ func TestQuery_CascadeDropsIncompleteNodes(t *testing.T) {
 	// predicate at all.
 	withQty := []int{5, 9, 13}
 	for _, q := range withQty {
-		if err := c.Insert(ctx, &widget{Name: "has-qty", Qty: q}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "has-qty", Qty: q}); err != nil {
 			t.Fatalf("Add qty=%d: %v", q, err)
 		}
 	}
 	for i := range 4 {
-		if err := c.Insert(ctx, &widget{Name: "no-qty"}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "no-qty"}); err != nil {
 			t.Fatalf("Add no-qty[%d]: %v", i, err)
 		}
 	}
 
 	// @cascade(qty) drops any node that lacks the qty predicate.
-	got, err := c.Query(ctx).Cascade("qty").Nodes()
+	got, err := c.Query(ctx).Cascade("qty").FetchNodes()
 	if err != nil {
 		t.Fatalf("Cascade Nodes: %v", err)
 	}
@@ -439,22 +442,22 @@ func TestQuery_FilterOrderLimitOffsetCombined(t *testing.T) {
 
 	// A known set: five "keep" widgets plus a "drop" widget the filter excludes.
 	for _, q := range []int{50, 20, 40, 10, 30} {
-		if err := c.Insert(ctx, &widget{Name: "keep", Qty: q}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "keep", Qty: q}); err != nil {
 			t.Fatalf("Add keep qty=%d: %v", q, err)
 		}
 	}
-	if err := c.Insert(ctx, &widget{Name: "drop", Qty: 99}); err != nil {
+	if err := c.Mutate(ctx, &widget{Name: "drop", Qty: 99}); err != nil {
 		t.Fatalf("Add drop: %v", err)
 	}
 
 	// Filter to name=keep -> qtys {10,20,30,40,50}; OrderAsc -> sorted;
-	// Offset(1) drops 10; Limit(2) keeps {20,30}.
+	// Offset(1) drops 10; First(2) keeps {20,30}.
 	got, err := c.Query(ctx).
 		Filter(`eq(name, "keep")`).
 		OrderAsc("qty").
 		Offset(1).
-		Limit(2).
-		Nodes()
+		First(2).
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("combined chain Nodes: %v", err)
 	}
@@ -471,13 +474,13 @@ func TestQuery_FirstOnMultipleRows(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	for _, q := range []int{30, 10, 20} {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: q}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: q}); err != nil {
 			t.Fatalf("Add qty=%d: %v", q, err)
 		}
 	}
 
 	// First on an ascending-by-qty query yields exactly the smallest row.
-	got, err := c.Query(ctx).OrderAsc("qty").First()
+	got, err := c.Query(ctx).OrderAsc("qty").FetchNode()
 	if err != nil {
 		t.Fatalf("First: %v", err)
 	}
@@ -493,7 +496,7 @@ func TestQuery_NodesEmptyResult(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t)) // fresh client, no inserts
 
-	got, err := c.Query(ctx).Nodes()
+	got, err := c.Query(ctx).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes on empty client: unexpected error %v", err)
 	}
@@ -540,7 +543,7 @@ func TestQuery_TerminalRunsTwice(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	for _, n := range []string{"a", "b", "c"} {
-		if err := c.Insert(ctx, &widget{Name: n}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: n}); err != nil {
 			t.Fatalf("Add %s: %v", n, err)
 		}
 	}
@@ -548,11 +551,11 @@ func TestQuery_TerminalRunsTwice(t *testing.T) {
 	// A terminal is re-runnable: calling Nodes twice on the same builder
 	// succeeds both times and yields equal-length results.
 	q := c.Query(ctx)
-	first, err := q.Nodes()
+	first, err := q.FetchNodes()
 	if err != nil {
 		t.Fatalf("first Nodes: %v", err)
 	}
-	second, err := q.Nodes()
+	second, err := q.FetchNodes()
 	if err != nil {
 		t.Fatalf("second Nodes: %v", err)
 	}
@@ -601,7 +604,7 @@ func TestQuery_BuilderAliasesAndAccumulates(t *testing.T) {
 func TestQuery_RawRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
-	if err := c.Insert(ctx, &widget{Name: "raw-target", Qty: 7}); err != nil {
+	if err := c.Mutate(ctx, &widget{Name: "raw-target", Qty: 7}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -631,20 +634,20 @@ func TestQuery_SingleQueryPerTerminal(t *testing.T) {
 	c := typed.NewClient[widget](newCountingConn(t, &queriesExecuted))
 
 	for i := range 2 {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
 
 	// Building the chain runs no queries: builder methods only mutate the AST.
 	before := queriesExecuted
-	q := c.Query(ctx).Filter(`eq(name, "w")`).OrderAsc("qty").Limit(10)
+	q := c.Query(ctx).Filter(`eq(name, "w")`).OrderAsc("qty").First(10)
 	if queriesExecuted != before {
 		t.Fatalf("builder methods executed %d queries, want 0", queriesExecuted-before)
 	}
 
 	// The Nodes terminal runs exactly one query.
-	if _, err := q.Nodes(); err != nil {
+	if _, err := q.FetchNodes(); err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
 	if got := queriesExecuted - before; got != 1 {
@@ -653,7 +656,7 @@ func TestQuery_SingleQueryPerTerminal(t *testing.T) {
 
 	// A fresh builder's First terminal also runs exactly one query.
 	before = queriesExecuted
-	if _, err := c.Query(ctx).First(); err != nil {
+	if _, err := c.Query(ctx).FetchNode(); err != nil {
 		t.Fatalf("First: %v", err)
 	}
 	if got := queriesExecuted - before; got != 1 {
@@ -666,7 +669,7 @@ func TestIterNodes_StreamsAll(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 	const n = 125 // > defaultPageSize (50): forces multiple pages
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
@@ -690,7 +693,7 @@ func TestIterNodes_StopsOnConsumerBreak(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 	const n = 125
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
@@ -724,24 +727,24 @@ func TestIterNodes_EmptyResult(t *testing.T) {
 	}
 }
 
-func TestIterNodes_RespectsLimit(t *testing.T) {
+func TestIterNodes_RespectsFirst(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	const n = 100
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
 	seen := 0
-	for _, err := range c.Query(ctx).Limit(30).IterNodes() {
+	for _, err := range c.Query(ctx).First(30).IterNodes() {
 		if err != nil {
 			t.Fatalf("IterNodes yielded error: %v", err)
 		}
 		seen++
 	}
 	if seen != 30 {
-		t.Fatalf("Limit(30).IterNodes() streamed %d records, want 30", seen)
+		t.Fatalf("First(30).IterNodes() streamed %d records, want 30", seen)
 	}
 }
 
@@ -750,19 +753,19 @@ func TestIterNodes_LimitExceedsResultSet(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 	const n = 30
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
 	seen := 0
-	for _, err := range c.Query(ctx).Limit(500).IterNodes() {
+	for _, err := range c.Query(ctx).First(500).IterNodes() {
 		if err != nil {
 			t.Fatalf("IterNodes yielded error: %v", err)
 		}
 		seen++
 	}
 	if seen != n {
-		t.Fatalf("Limit(500).IterNodes() over %d records streamed %d, want %d", n, seen, n)
+		t.Fatalf("First(500).IterNodes() over %d records streamed %d, want %d", n, seen, n)
 	}
 }
 
@@ -773,7 +776,7 @@ func TestIterNodes_RespectsOffset(t *testing.T) {
 	// keeping OrderAsc("qty") a true total order over all records.
 	const n = 10
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i + 1}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i + 1}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
@@ -794,26 +797,26 @@ func TestIterNodes_RespectsOffset(t *testing.T) {
 	}
 }
 
-func TestIterNodes_RespectsOffsetAndLimit(t *testing.T) {
+func TestIterNodes_RespectsOffsetAndFirst(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	// Qty values start at 1 so omitempty never suppresses the field and
 	// OrderAsc("qty") is a strict total order across all 200 records.
 	const n = 200
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i + 1}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i + 1}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
-	got := make([]int, 0, 120) // Limit(120)
-	for w, err := range c.Query(ctx).OrderAsc("qty").Offset(60).Limit(120).IterNodes() {
+	got := make([]int, 0, 120) // First(120)
+	for w, err := range c.Query(ctx).OrderAsc("qty").Offset(60).First(120).IterNodes() {
 		if err != nil {
 			t.Fatalf("IterNodes yielded error: %v", err)
 		}
 		got = append(got, w.Qty)
 	}
 	if len(got) != 120 {
-		t.Fatalf("Offset(60).Limit(120).IterNodes() streamed %d records, want 120", len(got))
+		t.Fatalf("Offset(60).First(120).IterNodes() streamed %d records, want 120", len(got))
 	}
 	for i, q := range got {
 		if q != i+61 { // Qty=1..200; offset 60 skips 1..60 → starts at 61
@@ -828,7 +831,7 @@ func TestIterNodes_OneQueryPerPage(t *testing.T) {
 	c := typed.NewClient[widget](newCountingConn(t, &queriesExecuted))
 	const n = 125 // ceil(125/50) = 3 page queries
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
@@ -858,7 +861,7 @@ func TestIterNodes_OneQueryPerPage(t *testing.T) {
 func TestIterNodes_YieldsErrorAndStops(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
-	if err := c.Insert(ctx, &widget{Name: "w", Qty: 1}); err != nil {
+	if err := c.Mutate(ctx, &widget{Name: "w", Qty: 1}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	// A syntactically invalid @filter (unbalanced parenthesis) makes the page
@@ -886,22 +889,22 @@ func TestQuery_LimitOffsetStillDriveNodes(t *testing.T) {
 	// OrderAsc("qty") is a strict total order across all records.
 	const n = 10
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i + 1}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i + 1}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
 	// Regression: Limit/Offset now also set Query struct fields; confirm they
 	// still drive the Nodes terminal.
-	got, err := c.Query(ctx).OrderAsc("qty").Offset(2).Limit(3).Nodes()
+	got, err := c.Query(ctx).OrderAsc("qty").Offset(2).First(3).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
 	if len(got) != 3 {
-		t.Fatalf("Offset(2).Limit(3).Nodes() returned %d records, want 3", len(got))
+		t.Fatalf("Offset(2).First(3).FetchNodes() returned %d records, want 3", len(got))
 	}
 	for i, w := range got {
 		if w.Qty != i+3 { // Qty=1..10; offset 2 skips 1,2 → starts at 3
-			t.Fatalf("Nodes()[%d] Qty = %d, want %d", i, w.Qty, i+3)
+			t.Fatalf("FetchNodes()[%d] Qty = %d, want %d", i, w.Qty, i+3)
 		}
 	}
 }
@@ -910,18 +913,18 @@ func TestQuery_RootFuncOverridesRoot(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	for _, n := range []string{"a", "b", "c"} {
-		if err := c.Insert(ctx, &widget{Name: n}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: n}); err != nil {
 			t.Fatalf("Add %s: %v", n, err)
 		}
 	}
 	// RootFunc replaces the default type(widget) root with an eq() lookup;
 	// the query still decodes into []widget.
-	got, err := c.Query(ctx).RootFunc(`eq(name, "b")`).Nodes()
+	got, err := c.Query(ctx).RootFunc(`eq(name, "b")`).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf(`RootFunc(eq(name,"b")).Nodes() returned %d records, want 1`, len(got))
+		t.Fatalf(`RootFunc(eq(name,"b")).FetchNodes() returned %d records, want 1`, len(got))
 	}
 	if got[0].Name != "b" {
 		t.Fatalf("RootFunc lookup returned %q, want \"b\"", got[0].Name)
@@ -947,18 +950,18 @@ func TestQuery_NameDecodesAfterRename(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	for _, n := range []string{"a", "b", "c"} {
-		if err := c.Insert(ctx, &widget{Name: n}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: n}); err != nil {
 			t.Fatalf("Add %s: %v", n, err)
 		}
 	}
 	// Name renames the query block. dgman uses the name symmetrically to
 	// generate and decode, so a renamed block still decodes into []widget.
-	got, err := c.Query(ctx).Name("widgets").Nodes()
+	got, err := c.Query(ctx).Name("widgets").FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
 	if len(got) != 3 {
-		t.Fatalf(`Name("widgets").Nodes() returned %d records, want 3`, len(got))
+		t.Fatalf(`Name("widgets").FetchNodes() returned %d records, want 3`, len(got))
 	}
 }
 
@@ -1009,7 +1012,7 @@ func TestQuery_VarsParameterizedQuery(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
 	for _, n := range []string{"a", "b", "c"} {
-		if err := c.Insert(ctx, &widget{Name: n}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: n}); err != nil {
 			t.Fatalf("Add %s: %v", n, err)
 		}
 	}
@@ -1018,7 +1021,7 @@ func TestQuery_VarsParameterizedQuery(t *testing.T) {
 	got, err := c.Query(ctx).
 		Vars("getByName($n: string)", map[string]string{"$n": "b"}).
 		RootFunc("eq(name, $n)").
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("Vars query Nodes: %v", err)
 	}
@@ -1111,10 +1114,10 @@ func seedOwners(
 	owners := typed.NewClient[owner](conn)
 	for ownerName, petName := range ownerToPet {
 		p := &pet{Name: petName}
-		if err := pets.Insert(ctx, p); err != nil {
+		if err := pets.Mutate(ctx, p); err != nil {
 			t.Fatalf("Add pet %q: %v", petName, err)
 		}
-		if err := owners.Insert(ctx, &owner{Name: ownerName, Pets: []*pet{p}}); err != nil {
+		if err := owners.Mutate(ctx, &owner{Name: ownerName, Pets: []*pet{p}}); err != nil {
 			t.Fatalf("Add owner %q: %v", ownerName, err)
 		}
 	}
@@ -1131,7 +1134,7 @@ func TestQuery_WhereEdgeFiltersByEdgeTarget(t *testing.T) {
 
 	// WhereEdge constrains owners by a scalar of the pet reached over the
 	// "pets" edge — something a root Filter cannot express.
-	got, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Fido")`).Nodes()
+	got, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Fido")`).FetchNodes()
 	if err != nil {
 		t.Fatalf("WhereEdge Nodes: %v", err)
 	}
@@ -1151,7 +1154,7 @@ func TestQuery_WhereEdgeNoMatchReturnsEmpty(t *testing.T) {
 
 	// No pet is named Nemo: the pre-pass matches zero roots, so Nodes returns
 	// an empty result — not an error — and never runs the main query.
-	got, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Nemo")`).Nodes()
+	got, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Nemo")`).FetchNodes()
 	if err != nil {
 		t.Fatalf("WhereEdge Nodes: unexpected error %v", err)
 	}
@@ -1165,7 +1168,7 @@ func TestQuery_WhereEdgeBindsParams(t *testing.T) {
 	owners := seedOwners(ctx, t, newConn(t), map[string]string{"Alice": "Fido", "Bob": "Rex"})
 
 	// The $1 placeholder in a WhereEdge filter binds exactly as it does for Filter.
-	got, err := owners.Query(ctx).WhereEdge("pets", "eq(name, $1)", "Rex").Nodes()
+	got, err := owners.Query(ctx).WhereEdge("pets", "eq(name, $1)", "Rex").FetchNodes()
 	if err != nil {
 		t.Fatalf("WhereEdge Nodes: %v", err)
 	}
@@ -1186,7 +1189,7 @@ func TestQuery_WhereEdgeCombinesWithFilter(t *testing.T) {
 	got, err := owners.Query(ctx).
 		Filter(`eq(name, "Alice")`).
 		WhereEdge("pets", `eq(name, "Fido")`).
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("Filter+WhereEdge Nodes: %v", err)
 	}
@@ -1202,13 +1205,13 @@ func TestQuery_WhereEdgePreservesUIDRoot(t *testing.T) {
 	owners := typed.NewClient[owner](conn)
 
 	fido := &pet{Name: "Fido"}
-	if err := pets.Insert(ctx, fido); err != nil {
+	if err := pets.Mutate(ctx, fido); err != nil {
 		t.Fatalf("Add pet: %v", err)
 	}
 	alice := &owner{Name: "Alice", Pets: []*pet{fido}}
 	carol := &owner{Name: "Carol", Pets: []*pet{fido}}
 	for _, o := range []*owner{alice, carol} {
-		if err := owners.Insert(ctx, o); err != nil {
+		if err := owners.Mutate(ctx, o); err != nil {
 			t.Fatalf("Add owner %q: %v", o.Name, err)
 		}
 	}
@@ -1220,7 +1223,7 @@ func TestQuery_WhereEdgePreservesUIDRoot(t *testing.T) {
 	got, err := owners.Query(ctx).
 		UID(alice.UID).
 		WhereEdge("pets", `eq(name, "Fido")`).
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("UID+WhereEdge Nodes: %v", err)
 	}
@@ -1238,14 +1241,14 @@ func TestQuery_WhereEdgeMultipleConstraintsAnd(t *testing.T) {
 	// Alice owns both Fido and Rex; Bob owns only Fido.
 	fido, rex := &pet{Name: "Fido"}, &pet{Name: "Rex"}
 	for _, p := range []*pet{fido, rex} {
-		if err := pets.Insert(ctx, p); err != nil {
+		if err := pets.Mutate(ctx, p); err != nil {
 			t.Fatalf("Add pet %q: %v", p.Name, err)
 		}
 	}
-	if err := owners.Insert(ctx, &owner{Name: "Alice", Pets: []*pet{fido, rex}}); err != nil {
+	if err := owners.Mutate(ctx, &owner{Name: "Alice", Pets: []*pet{fido, rex}}); err != nil {
 		t.Fatalf("Add Alice: %v", err)
 	}
-	if err := owners.Insert(ctx, &owner{Name: "Bob", Pets: []*pet{fido}}); err != nil {
+	if err := owners.Mutate(ctx, &owner{Name: "Bob", Pets: []*pet{fido}}); err != nil {
 		t.Fatalf("Add Bob: %v", err)
 	}
 
@@ -1253,7 +1256,7 @@ func TestQuery_WhereEdgeMultipleConstraintsAnd(t *testing.T) {
 	got, err := owners.Query(ctx).
 		WhereEdge("pets", `eq(name, "Fido")`).
 		WhereEdge("pets", `eq(name, "Rex")`).
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("two-WhereEdge Nodes: %v", err)
 	}
@@ -1267,18 +1270,18 @@ func TestQuery_WhereEdgeFirst(t *testing.T) {
 	owners := seedOwners(ctx, t, newConn(t), map[string]string{"Alice": "Fido", "Bob": "Rex"})
 
 	// First runs the pre-pass too: it returns the Rex owner, never a Fido one.
-	got, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Rex")`).First()
+	got, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Rex")`).FetchNode()
 	if err != nil {
 		t.Fatalf("WhereEdge First: %v", err)
 	}
 	if got == nil || got.Name != "Bob" {
-		t.Fatalf("WhereEdge(pets,name=Rex).First() = %+v, want Bob", got)
+		t.Fatalf("WhereEdge(pets,name=Rex).FetchNode() = %+v, want Bob", got)
 	}
 
-	// First with an edge constraint nothing satisfies is (nil, nil).
-	none, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Nemo")`).First()
-	if err != nil {
-		t.Fatalf("WhereEdge First no-match: unexpected error %v", err)
+	// A miss through an edge filter has the same sentinel.
+	none, err := owners.Query(ctx).WhereEdge("pets", `eq(name, "Nemo")`).FetchNode()
+	if !errors.Is(err, dgdao.ErrNotFound) {
+		t.Fatalf("WhereEdge FetchNode no-match: unexpected error %v", err)
 	}
 	if none != nil {
 		t.Fatalf("WhereEdge First with no match = %+v, want nil", none)
@@ -1299,7 +1302,7 @@ func TestQuery_WhereEdgeNodesAndCount(t *testing.T) {
 	// uid(mgMatched), independent of the data block's pagination.
 	rows, count, err := owners.Query(ctx).
 		WhereEdge("pets", `eq(name, "Fido")`).
-		Limit(2).
+		First(2).
 		NodesAndCount()
 	if err != nil {
 		t.Fatalf("WhereEdge NodesAndCount: %v", err)
@@ -1350,7 +1353,7 @@ func TestQuery_WhereEdgeForwardsVars(t *testing.T) {
 		Vars("byName($n: string)", map[string]string{"$n": "Alice"}).
 		RootFunc("eq(name, $n)").
 		WhereEdge("pets", `eq(name, "Fido")`).
-		Nodes()
+		FetchNodes()
 	if err != nil {
 		t.Fatalf("Vars+WhereEdge Nodes: %v", err)
 	}
@@ -1364,11 +1367,11 @@ func TestQuery_UIDRootsAtNode(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "sprocket", Qty: 3}
-	if err := c.Insert(ctx, w); err != nil {
+	if err := c.Mutate(ctx, w); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
-	got, err := c.Query(ctx).UID(w.UID).Nodes()
+	got, err := c.Query(ctx).UID(w.UID).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes: %v", err)
 	}
@@ -1382,7 +1385,7 @@ func TestQuery_NodesAndCountReturnsTotal(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	for i := 0; i < 3; i++ {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add: %v", err)
 		}
 	}
@@ -1399,13 +1402,13 @@ func TestQuery_NodesAndCountReturnsTotal(t *testing.T) {
 func TestQuery_AllSetsTraversalDepth(t *testing.T) {
 	ctx := context.Background()
 	c := typed.NewClient[widget](newConn(t))
-	if err := c.Insert(ctx, &widget{Name: "deep", Qty: 1}); err != nil {
+	if err := c.Mutate(ctx, &widget{Name: "deep", Qty: 1}); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
 	// All(1) overrides the default traversal depth for this query; the call
 	// must chain and the query must still execute and decode.
-	got, err := c.Query(ctx).All(1).Nodes()
+	got, err := c.Query(ctx).All(1).FetchNodes()
 	if err != nil {
 		t.Fatalf("Nodes with All(1): %v", err)
 	}
@@ -1422,4 +1425,41 @@ func TestQuery_StringRendersDQL(t *testing.T) {
 	if !strings.Contains(dql, "widget") {
 		t.Fatalf("String() = %q, want it to mention the widget type", dql)
 	}
+}
+
+func TestQueryDestinations(t *testing.T) {
+	ctx := t.Context()
+	c := typed.NewClient[widget](newConn(t))
+	w := &widget{Name: "only"}
+	require.NoError(t, c.Mutate(ctx, w))
+	q := c.Query(ctx).First(2)
+	dst := widget{Qty: 99}
+	require.NoError(t, q.Node())
+	require.NoError(t, q.Node(&dst))
+	require.Equal(t, *w, dst)
+	rows := []widget{{Qty: 99}, {Qty: 100}}
+	require.NoError(t, q.Nodes(&rows))
+	require.Equal(t, []widget{*w}, rows)
+	require.Error(t, q.Node(nil))
+	require.Error(t, q.Node(&dst, &dst))
+	require.Error(t, q.Nodes(nil))
+	miss := c.Query(ctx).Filter("eq(name, $1)", "missing")
+	require.ErrorIs(t, miss.Node(), dgdao.ErrNotFound)
+	require.NoError(t, miss.Nodes(&rows))
+	require.Empty(t, rows)
+	require.NoError(t, c.DeleteNode(ctx, w.UID))
+	_, err := c.Get(ctx, w.UID)
+	require.ErrorIs(t, err, dgdao.ErrNotFound)
+}
+
+func TestBoundQueryUsesDeadline(t *testing.T) {
+	db := newConn(t)
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	tx := db.NewTxn(ctx)
+	defer tx.Discard()
+	bound := typed.NewClient[widget](db).InTxn(tx)
+	require.ErrorIs(t, bound.Query().First(1).Node(), context.DeadlineExceeded)
+	require.ErrorIs(t, bound.Mutation().Set("name", "late").ApplyTo("0x1"), context.DeadlineExceeded)
+	require.ErrorIs(t, tx.Commit(), context.DeadlineExceeded)
 }

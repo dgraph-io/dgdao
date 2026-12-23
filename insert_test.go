@@ -8,7 +8,6 @@ package dgdao_test
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -30,29 +29,10 @@ type TestEntity struct {
 
 func TestClientInsert(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -63,7 +43,7 @@ func TestClientInsert(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
+			err := client.Mutate(ctx, &entity)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
@@ -79,7 +59,7 @@ func TestClientInsert(t *testing.T) {
 				Description: "This is a test entity for the Insert method 2",
 				CreatedAt:   time.Now(),
 			}
-			err = client.Insert(ctx, &entity)
+			err = client.Mutate(ctx, &entity)
 			require.Error(t, err, "Insert should fail")
 			if strings.HasPrefix(tc.uri, "file://") {
 				var uniqueErr *dgdao.UniqueError
@@ -104,29 +84,10 @@ type OuterTestEntity struct {
 }
 
 func TestEmbeddedInsert(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -141,7 +102,7 @@ func TestEmbeddedInsert(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
+			err := client.Mutate(ctx, &entity)
 			require.NoError(t, err, "Insert should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
@@ -159,29 +120,10 @@ func TestEmbeddedInsert(t *testing.T) {
 }
 
 func TestEmbeddedUniqueConstraintViolation(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "EmbeddedUniqueViolationWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "EmbeddedUniqueViolationWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -197,7 +139,7 @@ func TestEmbeddedUniqueConstraintViolation(t *testing.T) {
 				},
 			}
 
-			err := client.Insert(ctx, &firstEntity)
+			err := client.Mutate(ctx, &firstEntity)
 			require.NoError(t, err, "First insert should succeed")
 			require.NotEmpty(t, firstEntity.UID, "First UID should be assigned")
 			require.NotEmpty(t, firstEntity.Entity.UID, "Embedded entity UID should be assigned")
@@ -212,7 +154,7 @@ func TestEmbeddedUniqueConstraintViolation(t *testing.T) {
 				},
 			}
 
-			err = client.Insert(ctx, &secondEntity)
+			err = client.Mutate(ctx, &secondEntity)
 			require.Error(t, err, "Second insert should fail due to unique constraint violation in embedded entity")
 
 			// Verify the error is a UniqueError
@@ -237,29 +179,10 @@ func TestEmbeddedUniqueConstraintViolation(t *testing.T) {
 
 func TestClientInsertMultipleEntities(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertMultipleWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertMultipleWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -278,7 +201,7 @@ func TestClientInsertMultipleEntities(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
+			err := client.Mutate(ctx, entities)
 			require.NoError(t, err, "Insert should succeed")
 
 			var result []TestEntity
@@ -300,21 +223,7 @@ type Person struct {
 
 func TestDepthQuery(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	createPerson := func() Person {
 		return Person{
@@ -350,17 +259,12 @@ func TestDepthQuery(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			ctx := context.Background()
 			person := createPerson()
-			err := client.Insert(ctx, &person)
+			err := client.Mutate(ctx, &person)
 			require.NoError(t, err, "Insert should succeed")
 
 			var result []Person
@@ -404,29 +308,10 @@ func verifyPersonStructure(t *testing.T, expected *Person, actual *Person) {
 }
 
 func TestClientInsertMultipleEntitiesWithEmbeddedStructs(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertMultipleEmbeddedWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertMultipleEmbeddedWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -461,7 +346,7 @@ func TestClientInsertMultipleEntitiesWithEmbeddedStructs(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
+			err := client.Mutate(ctx, entities)
 			require.NoError(t, err, "Insert should succeed")
 
 			// Verify all entities got UIDs assigned

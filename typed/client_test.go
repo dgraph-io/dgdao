@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgdao/typed"
 )
 
@@ -41,7 +42,7 @@ type pet struct {
 // newConn builds a local file-backed dgdao client for a test.
 func newConn(t *testing.T) dgdao.Client {
 	t.Helper()
-	conn, err := dgdao.NewClient("file://"+t.TempDir(), dgdao.WithAutoSchema(true))
+	conn, err := dgdao.NewClient(dgtest.URI(t), dgdao.WithAutoSchema(true))
 	if err != nil {
 		t.Fatalf("dgdao.NewClient: %v", err)
 	}
@@ -54,7 +55,7 @@ func TestClient_AddPopulatesUIDAndGetReadsBack(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "sprocket", Qty: 3}
-	if err := c.Insert(ctx, w); err != nil {
+	if err := c.Mutate(ctx, w); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if w.UID == "" {
@@ -75,11 +76,11 @@ func TestClient_Update(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "gear", Qty: 1}
-	if err := c.Insert(ctx, w); err != nil {
+	if err := c.Mutate(ctx, w); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	w.Qty = 99
-	if err := c.Update(ctx, w); err != nil {
+	if err := c.Mutate(ctx, w); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 
@@ -97,10 +98,10 @@ func TestClient_Delete(t *testing.T) {
 	c := typed.NewClient[widget](newConn(t))
 
 	w := &widget{Name: "bolt"}
-	if err := c.Insert(ctx, w); err != nil {
+	if err := c.Mutate(ctx, w); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if err := c.Delete(ctx, w.UID); err != nil {
+	if err := c.DeleteNode(ctx, w.UID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if _, err := c.Get(ctx, w.UID); err == nil {
@@ -116,7 +117,7 @@ func TestClient_QueryIterNodesPagesThroughAllRecords(t *testing.T) {
 	// a correct IterNodes must fetch more than one page.
 	const n = 125
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
@@ -167,7 +168,7 @@ func TestClient_Upsert(t *testing.T) {
 	}
 
 	// Exactly one record must exist and it must carry the updated Stock.
-	nodes, err := c.Query(ctx).Nodes()
+	nodes, err := c.Query(ctx).FetchNodes()
 	if err != nil {
 		t.Fatalf("Query after Upsert: %v", err)
 	}
@@ -185,7 +186,7 @@ func TestClient_QueryIterNodesStopsOnConsumerBreak(t *testing.T) {
 
 	const n = 125
 	for i := range n {
-		if err := c.Insert(ctx, &widget{Name: "w", Qty: i}); err != nil {
+		if err := c.Mutate(ctx, &widget{Name: "w", Qty: i}); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
@@ -205,5 +206,20 @@ func TestClient_QueryIterNodesStopsOnConsumerBreak(t *testing.T) {
 	}
 	if seen != 10 {
 		t.Fatalf("IterNodes yielded %d records after break at 10, want 10", seen)
+	}
+}
+
+func TestMutatePreservesOmittedFields(t *testing.T) {
+	c := typed.NewClient[widget](newConn(t))
+	w := &widget{Name: "first", Qty: 4}
+	if err := c.Mutate(t.Context(), w); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Mutate(t.Context(), &widget{UID: w.UID, Name: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Get(t.Context(), w.UID)
+	if err != nil || got.Name != "second" || got.Qty != 4 {
+		t.Fatalf("read back %+v, %v", got, err)
 	}
 }

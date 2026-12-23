@@ -9,9 +9,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/go-playground/validator/v10"
-
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
+	"github.com/go-playground/validator/v10"
 )
 
 // defaultedEntity carries a validate:"required" field that callers leave
@@ -34,7 +34,7 @@ func (e *defaultedEntity) ApplyDefaults(_ context.Context) error {
 
 func newDefaulterClient(t *testing.T) dgdao.Client {
 	t.Helper()
-	conn, err := dgdao.NewClient("file://"+t.TempDir(), dgdao.WithAutoSchema(true), dgdao.WithValidator(validator.New()))
+	conn, err := dgdao.NewClient(dgtest.URI(t), dgdao.WithAutoSchema(true), dgdao.WithValidator(validator.New()))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestDefaulterAppliesBeforeValidateOnInsert(t *testing.T) {
 	ctx := context.Background()
 
 	obj := &defaultedEntity{Key: "insert-1"}
-	if err := conn.Insert(ctx, obj); err != nil {
+	if err := conn.Mutate(ctx, obj); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 	if obj.Name != "default-name" {
@@ -90,7 +90,7 @@ func TestDefaulterAppliesBeforeValidateOnUpdate(t *testing.T) {
 	ctx := context.Background()
 
 	obj := &defaultedEntity{Key: "update-1"}
-	if err := conn.Insert(ctx, obj); err != nil {
+	if err := conn.Mutate(ctx, obj); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 
@@ -98,7 +98,7 @@ func TestDefaulterAppliesBeforeValidateOnUpdate(t *testing.T) {
 	// ApplyDefaults must re-stamp it before validateStruct runs, just as it
 	// did on the initial Insert.
 	obj.Name = ""
-	if err := conn.Update(ctx, obj); err != nil {
+	if err := conn.Mutate(ctx, obj); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	if obj.Name != "default-name" {
@@ -117,7 +117,7 @@ func TestDefaulterAppliesToEachSliceElementOnInsert(t *testing.T) {
 		{Key: "slice-insert-1"},
 		{Key: "slice-insert-2"},
 	}
-	if err := conn.Insert(ctx, entities); err != nil {
+	if err := conn.Mutate(ctx, entities); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 	for i, e := range entities {
@@ -141,7 +141,7 @@ func TestDefaulterNoopWhenNotImplemented(t *testing.T) {
 	ctx := context.Background()
 
 	obj := &plainDefaulterEntity{Name: "unchanged"}
-	if err := conn.Insert(ctx, obj); err != nil {
+	if err := conn.Mutate(ctx, obj); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 	if obj.Name != "unchanged" {

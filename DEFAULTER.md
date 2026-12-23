@@ -16,9 +16,8 @@ type Defaulter interface {
 
 dgdao calls `ApplyDefaults` on the model before running struct validation, on these operations:
 
-- `Insert()`
+- `Mutate()`
 - `Upsert()`
-- `Update()`
 - `GetOrInsert()`
 
 `GetAndDelete()` is a read-then-delete operation and never calls `ApplyDefaults`.
@@ -62,13 +61,13 @@ func (u *User) ApplyDefaults(_ context.Context) error {
 }
 
 user := &User{Name: "Jane Doe"}
-err := client.Insert(ctx, user)
+err := client.Mutate(ctx, user)
 // user.Status == "pending"
 ```
 
 ### Slices
 
-`Insert` and `Upsert` also accept a slice of objects. dgdao invokes `ApplyDefaults` on each element
+`Mutate` and `Upsert` also accept a slice of objects. dgdao invokes `ApplyDefaults` on each element
 of the slice, so a batch write defaults every element rather than only the first:
 
 ```go
@@ -76,7 +75,7 @@ users := []*User{
     {Name: "Jane Doe"},
     {Name: "John Smith"},
 }
-err := client.Insert(ctx, users)
+err := client.Mutate(ctx, users)
 // users[0].Status == "pending"
 // users[1].Status == "pending"
 ```

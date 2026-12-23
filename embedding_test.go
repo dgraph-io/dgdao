@@ -14,6 +14,7 @@ import (
 	"time"
 
 	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dolan-in/dgman/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -87,7 +88,7 @@ type embeddableWithThreshold struct {
 // createEmbeddingClient creates a test client with the given mock embedding provider.
 func createEmbeddingClient(t *testing.T, provider dg.EmbeddingProvider) (dg.Client, func()) {
 	t.Helper()
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, err := dg.NewClient(uri,
 		dg.WithAutoSchema(true),
 		dg.WithEmbeddingProvider(provider),
@@ -95,7 +96,7 @@ func createEmbeddingClient(t *testing.T, provider dg.EmbeddingProvider) (dg.Clie
 	require.NoError(t, err)
 
 	cleanup := func() {
-		_ = client.DropAll(context.Background())
+
 		client.Close()
 		dg.Shutdown()
 	}
@@ -128,7 +129,7 @@ func TestHasEmbeddingTagDetection(t *testing.T) {
 		Name:        "Widget",
 		Description: "A small gadget",
 	}
-	err := client.Insert(ctx, product)
+	err := client.Mutate(ctx, product)
 	require.NoError(t, err, "Insert with SimString field should succeed")
 	require.NotEmpty(t, product.UID, "UID should be populated after insert")
 
@@ -157,7 +158,7 @@ func TestInsertWithEmbedding(t *testing.T) {
 		{Name: "Carrot", Description: "carrot orange vegetable"},
 	}
 
-	err := client.Insert(ctx, products)
+	err := client.Mutate(ctx, products)
 	require.NoError(t, err, "Batch insert with SimString should succeed")
 
 	for _, p := range products {
@@ -190,12 +191,12 @@ func TestUpdateWithEmbedding(t *testing.T) {
 		Name:        "Thing",
 		Description: "original text",
 	}
-	require.NoError(t, client.Insert(ctx, product))
+	require.NoError(t, client.Mutate(ctx, product))
 	require.Len(t, provider.callLog, 1)
 
 	// Update description
 	product.Description = "updated text"
-	require.NoError(t, client.Update(ctx, product))
+	require.NoError(t, client.Mutate(ctx, product))
 
 	// Provider should have been called again for the updated text
 	require.Len(t, provider.callLog, 2)
@@ -211,7 +212,7 @@ func TestUpdateWithEmbedding(t *testing.T) {
 //
 // Real-world failure that motivated this test: codebase-graph's indexer
 // upserts a Function with its doc comment in pass A, then issues a partial
-// `cli.Update(&Function{UID, Calls})` in pass B to add CALLS edges. Without
+// `cli.Mutate(&Function{UID, Calls})` in pass B to add CALLS edges. Without
 // the omitempty skip, every pass-B Update silently wiped the doc-comment
 // vector written in pass A, leaving the shadow predicate sparse and breaking
 // similarity ranking once `similar_to`'s k saturated the candidate count.
@@ -226,7 +227,7 @@ func TestPartialUpdatePreservesShadowVector(t *testing.T) {
 	ctx := context.Background()
 
 	p := &embeddableProduct{Name: "Thing", Description: "the original description"}
-	require.NoError(t, client.Insert(ctx, p))
+	require.NoError(t, client.Mutate(ctx, p))
 	require.NotEmpty(t, p.UID)
 	require.Len(t, provider.callLog, 1, "Insert should embed once")
 
@@ -249,7 +250,7 @@ func TestPartialUpdatePreservesShadowVector(t *testing.T) {
 	// Partial Update: only UID + a non-SimString field. Description is the
 	// zero value and is omitted from the mutation by omitempty — the primary
 	// predicate is preserved, and the shadow vec must be too.
-	require.NoError(t, client.Update(ctx, &embeddableProduct{UID: p.UID, Name: "Thing v2"}))
+	require.NoError(t, client.Mutate(ctx, &embeddableProduct{UID: p.UID, Name: "Thing v2"}))
 
 	// Provider must NOT be re-invoked — there's nothing to embed.
 	require.Len(t, provider.callLog, 1,
@@ -298,7 +299,7 @@ func TestSimilarToQuery(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	require.NoError(t, client.Insert(ctx, products))
+	require.NoError(t, client.Mutate(ctx, products))
 
 	// Query vector is clearly in Group 1 (high first component)
 	queryVec := []float32{0.93, 0.21, 0.11, 0.09, 0.06}
@@ -338,7 +339,7 @@ func TestSimilarToTextQuery(t *testing.T) {
 		{Name: "Apple Product", Description: "apple fruit sweet"},
 		{Name: "Banana Product", Description: "banana yellow tropical"},
 	}
-	require.NoError(t, client.Insert(ctx, products))
+	require.NoError(t, client.Mutate(ctx, products))
 
 	// SimilarToText should embed "fruit like apple" → vecQueryFruit → nearest is Apple Product
 	var result embeddableProduct
@@ -386,11 +387,11 @@ func TestCustomMetricEmbedding(t *testing.T) {
 
 func TestNoProviderNoEmbedding(t *testing.T) {
 	// Client without embedding provider: Insert should still work normally for SimString fields
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, err := dg.NewClient(uri, dg.WithAutoSchema(true))
 	require.NoError(t, err)
 	defer func() {
-		_ = client.DropAll(context.Background())
+
 		client.Close()
 		dg.Shutdown()
 	}()
@@ -401,7 +402,7 @@ func TestNoProviderNoEmbedding(t *testing.T) {
 		Name:        "NoVec",
 		Description: "plain text no embedding",
 	}
-	err = client.Insert(ctx, product)
+	err = client.Mutate(ctx, product)
 	require.NoError(t, err, "Insert should succeed even without an EmbeddingProvider")
 	require.NotEmpty(t, product.UID)
 }
@@ -418,7 +419,7 @@ func TestSimStringTermSearch(t *testing.T) {
 		{Name: "Toaster", Description: "four slice toaster with browning control"},
 		{Name: "Blender", Description: "high speed blender for smoothies and soups"},
 	}
-	require.NoError(t, client.Insert(ctx, products))
+	require.NoError(t, client.Mutate(ctx, products))
 
 	// Term search on the description predicate of a SimString field.
 	// allofterms matches nodes where the predicate contains all listed terms.
@@ -449,7 +450,7 @@ func TestThresholdEmbedding(t *testing.T) {
 
 	// Insert with a description below the 20-rune threshold — provider should NOT be called.
 	short := &embeddableWithThreshold{Name: "Short", Description: "too short"}
-	require.NoError(t, client.Insert(ctx, short))
+	require.NoError(t, client.Mutate(ctx, short))
 	require.Empty(t, provider.callLog, "Provider should not be called for below-threshold text")
 
 	// Insert with a description above the threshold — provider SHOULD be called.
@@ -457,13 +458,13 @@ func TestThresholdEmbedding(t *testing.T) {
 		Name:        "Long",
 		Description: "long enough text to embed",
 	}
-	require.NoError(t, client.Insert(ctx, long))
+	require.NoError(t, client.Mutate(ctx, long))
 	require.Len(t, provider.callLog, 1, "Provider should be called for above-threshold text")
 
 	// Update the long item to a short description — shadow vector should be cleared.
 	// After clearing, a similarity query for the original text should not return it.
 	long.Description = "short"
-	require.NoError(t, client.Update(ctx, long))
+	require.NoError(t, client.Mutate(ctx, long))
 	// Provider call count should not increase (below threshold on update too).
 	require.Len(t, provider.callLog, 1, "Provider should not be called when updated text is below threshold")
 
@@ -536,14 +537,14 @@ func TestOllamaIntegration(t *testing.T) {
 	skipUnlessOllama(t)
 
 	provider := newOllamaProvider()
-	uri := "file://" + GetTempDir(t)
+	uri := dgtest.URI(t)
 	client, err := dg.NewClient(uri,
 		dg.WithAutoSchema(true),
 		dg.WithEmbeddingProvider(provider),
 	)
 	require.NoError(t, err)
 	defer func() {
-		_ = client.DropAll(context.Background())
+
 		client.Close()
 		dg.Shutdown()
 	}()
@@ -594,7 +595,7 @@ func TestOllamaIntegration(t *testing.T) {
 		},
 	}
 
-	err = client.Insert(ctx, products)
+	err = client.Mutate(ctx, products)
 	require.NoError(t, err, "Insert corpus should succeed")
 	for _, p := range products {
 		require.NotEmpty(t, p.UID, "Each product should have a UID: %s", p.Name)
@@ -627,7 +628,7 @@ func TestOllamaIntegration(t *testing.T) {
 	// ── 5. Update: change Trail Runner X description and re-query ─────────────
 	trailRunner := products[0]
 	trailRunner.Description = "Rugged trail running shoe with rock plate and waterproof membrane for muddy conditions"
-	err = client.Update(ctx, trailRunner)
+	err = client.Mutate(ctx, trailRunner)
 	require.NoError(t, err, "Update should succeed")
 
 	// Re-query with the updated semantics — still expects a trail running shoe
