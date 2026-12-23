@@ -964,15 +964,20 @@ func (c client) Get(ctx context.Context, obj any, uid string) error {
 // Returns a *dgman.Query that can be further refined with filters, pagination, etc.
 // The returned query will be limited to the maximum number of edges specified in the options.
 func (c client) Query(ctx context.Context, model any) *dgman.Query {
+	q, _ := c.QueryWithError(ctx, model)
+	return q
+}
+
+func (c client) QueryWithError(ctx context.Context, model any) (*dgman.Query, error) {
 	model = AsRecord(model)
 	client, err := c.pool.get()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer c.pool.put(client)
 
 	txn := dgman.NewReadOnlyTxnContext(ctx, client)
-	return txn.Get(model).All(c.options.maxEdgeTraversal)
+	return txn.Get(model).All(c.options.maxEdgeTraversal), nil
 }
 
 // AlterSchema applies a raw DQL schema string directly via Dgraph Alter,

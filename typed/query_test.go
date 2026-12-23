@@ -15,9 +15,22 @@ import (
 	"github.com/dgraph-io/dgdao"
 	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgdao/typed"
+	"github.com/dolan-in/dgman/v2"
 	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/require"
 )
+
+func TestQuery_PoolError(t *testing.T) {
+	conn, err := dgdao.NewClient("dgraph://localhost")
+	require.NoError(t, err)
+	t.Cleanup(conn.Close)
+
+	q := typed.NewClient[widget](conn).Query(t.Context()).First(1)
+	_, err = q.FetchNode()
+	require.EqualError(t, err, "invalid connection string: host url must have both host and port")
+	_, err2 := q.FetchNodes()
+	require.ErrorIs(t, err2, err)
+}
 
 // TestQuery_DetachedTerminalsReturnError verifies that executing a detached
 // query — the filter-capture target returned by NewDetachedQuery for OrGroup
@@ -1122,6 +1135,30 @@ func seedOwners(
 		}
 	}
 	return owners
+}
+
+type singleQueryConn struct {
+	dgdao.ClientCore
+	used bool
+}
+
+func (c *singleQueryConn) Query(ctx context.Context, model any) *dgman.Query {
+	if c.used {
+		return nil
+	}
+	c.used = true
+	return c.ClientCore.Query(ctx, model)
+}
+
+func TestQuery_WhereEdgeSingleSetup(t *testing.T) {
+	conn := newConn(t)
+	seedOwners(t.Context(), t, conn, map[string]string{"Alice": "Fido"})
+	owners := typed.NewClient[owner](&singleQueryConn{ClientCore: conn})
+	rows, count, err := owners.Query(t.Context()).WhereEdge("pets", "eq(name, $1)", "Fido").NodesAndCount()
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	require.Len(t, rows, 1)
+	require.Equal(t, "Alice", rows[0].Name)
 }
 
 func TestQuery_WhereEdgeFiltersByEdgeTarget(t *testing.T) {

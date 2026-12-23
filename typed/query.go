@@ -52,6 +52,7 @@ const (
 // IterNodes starts at Offset. First(n) limits it to n rows when n is positive.
 type Query[T any] struct {
 	q       *dgman.Query
+	initErr error
 	conn    dgdao.ClientCore // runs the WhereEdge pre-pass; set by Client.Query
 	ctx     context.Context  // carried for the WhereEdge pre-pass query
 	limit   int              // caller-set row cap; 0 = unbounded
@@ -97,6 +98,9 @@ func NewDetachedQuery[T any]() *Query[T] {
 }
 
 func (qb *Query[T]) setupErr() error {
+	if qb.initErr != nil {
+		return qb.initErr
+	}
 	if qb.q != nil {
 		return nil
 	}
@@ -660,9 +664,8 @@ func (qb *Query[T]) edgeBlocks(withCount bool) []*dgman.Query {
 // (UID/RootFunc) when present, so mgMatched is the intersection of the caller's
 // root and the edge constraints rather than discarding the caller's root.
 func (qb *Query[T]) edgeVarBlock() *dgman.Query {
-	var z T
 	body, params := qb.edgeMatchBody()
-	v := qb.conn.Query(qb.ctx, &z)
+	v := dgman.NewQuery().Model(dgdao.AsRecord(new(T)))
 	if qb.customRootExpr != "" {
 		v.RootFunc(qb.customRootExpr)
 	}
@@ -674,9 +677,7 @@ func (qb *Query[T]) edgeVarBlock() *dgman.Query {
 // caller's @filter re-applied, so the total matches the rows the data block
 // would return without pagination.
 func (qb *Query[T]) edgeCountBlock(userExpr string, userParams []any) *dgman.Query {
-	var z T
-	c := qb.conn.Query(qb.ctx, &z)
-	c.RootFunc("uid(" + edgeVarName + ")")
+	c := dgman.NewQuery().RootFunc("uid(" + edgeVarName + ")")
 	if userExpr != "" {
 		c.Filter(userExpr, userParams...)
 	}

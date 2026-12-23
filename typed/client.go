@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dolan-in/dgman/v2"
 )
 
 // Client provides type-safe operations on records of type T.
@@ -96,7 +97,15 @@ func (c *Client[T]) DeleteNode(ctx context.Context, uid string) (err error) {
 // builder can run a WhereEdge pre-pass (see Query.WhereEdge) if one is needed.
 func (c *Client[T]) Query(ctx context.Context) *Query[T] {
 	var z T
-	return &Query[T]{q: c.conn.Query(ctx, &z), conn: c.conn, ctx: ctx}
+	q := &Query[T]{conn: c.conn, ctx: ctx}
+	if conn, ok := c.conn.(interface {
+		QueryWithError(context.Context, any) (*dgman.Query, error)
+	}); ok {
+		q.q, q.initErr = conn.QueryWithError(ctx, &z)
+	} else {
+		q.q = c.conn.Query(ctx, &z)
+	}
+	return q
 }
 
 // QueryRaw executes a raw DQL query with optional variables on the backing

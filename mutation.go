@@ -208,7 +208,7 @@ func (p *Mutation) ApplyTo(uids ...string) error {
 }
 
 func validMutationPredicate(pred string) bool {
-	if len(pred) > math.MaxUint16 || !isValidPredicateName(pred) || pred == "uid" || pred == "namespace" || pred == x.Star {
+	if len(pred) >= math.MaxUint16 || !isValidPredicateName(pred) || pred == "uid" || pred == "namespace" || pred == x.Star {
 		return false
 	}
 	_, locked := x.ReservedPredicateValueLock(pred)

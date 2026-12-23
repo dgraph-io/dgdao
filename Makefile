@@ -55,6 +55,6 @@ test-integration: gen deps-compose ## Run the full suite with an isolated Dgraph
 
 .PHONY: clean
 clean: ## Remove *_gen.go files from the source tree
-	@find . -type d ! -name . \( -name '.*' -o -name worktrees -o -name vendor \
+	@find . -type d ! -name . \( -name .git -o -name .worktrees -o -name .cache -o -name vendor \
 		-o -name node_modules -o -name __pycache__ -o -exec test -e '{}/.git' \; \) \
 		-prune -o -type f -name '*_gen.go' -exec rm -f {} +

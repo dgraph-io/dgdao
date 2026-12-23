@@ -60,7 +60,7 @@ func TestMutation(t *testing.T) {
 }
 
 func TestMutationInvalidPredicates(t *testing.T) {
-	for _, pred := range []string{"dgraph.graphql.schema", strings.Repeat("a", 65536)} {
+	for _, pred := range []string{"dgraph.graphql.schema", strings.Repeat("a", 65535), strings.Repeat("a", 65536)} {
 		require.ErrorContains(t, new(dgdao.Mutation).Set(pred, "x").ApplyTo("0x1"), "invalid predicate")
 		require.ErrorContains(t, new(dgdao.Mutation).Delete(pred).ApplyTo("0x1"), "invalid predicate")
 	}
@@ -252,7 +252,7 @@ func TestMutationRequest(t *testing.T) {
 	require.Error(t, db.Mutation(ctx).Delete("related", "bad").ApplyTo(a.UID))
 	require.Error(t, db.Mutation(ctx).ApplyTo(a.UID))
 	require.Error(t, db.Mutation(ctx).Set("note", "x").Delete("note").ApplyTo(a.UID))
-	for _, pred := range []string{"dgraph.graphql.schema", strings.Repeat("a", 65536)} {
+	for _, pred := range []string{"dgraph.graphql.schema", strings.Repeat("a", 65535), strings.Repeat("a", 65536)} {
 		require.Error(t, db.Mutation(ctx).Set(pred, "x").ApplyTo(a.UID))
 		require.Error(t, db.Mutation(ctx).Delete(pred).ApplyTo(a.UID))
 	}
