@@ -246,7 +246,7 @@ func TestDeleteQuery(t *testing.T) {
 					}
 					var got txnDoc
 					require.NoError(t, client.Get(ctx, &got, film.UID))
-					var links []string
+					links := make([]string, 0, len(got.Related))
 					for _, director := range got.Related {
 						links = append(links, director.UID)
 					}
