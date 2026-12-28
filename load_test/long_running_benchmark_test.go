@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/go-logr/stdr"
 	"github.com/stretchr/testify/require"
 )
@@ -337,13 +338,11 @@ func TestLongRunningBenchmark(t *testing.T) {
 }
 
 // runLongRunningBenchmark executes the actual benchmark logic
-func runLongRunningBenchmark(t *testing.T, config BenchmarkConfig) {
+func runLongRunningBenchmark(t testing.TB, config BenchmarkConfig) {
 	stdLogger := log.New(os.Stdout, "", log.LstdFlags)
 	logger := stdr.NewWithOptions(stdLogger, stdr.Options{LogCaller: stdr.All}).WithName("benchmark")
 
-	// Create client using file-based URI
-	tempDir := t.TempDir()
-	uri := "file://" + tempDir
+	uri := dgtest.URI(t)
 	client, err := dgdao.NewClient(
 		uri,
 		dgdao.WithAutoSchema(false),
@@ -462,7 +461,7 @@ func runLongRunningBenchmark(t *testing.T, config BenchmarkConfig) {
 				}
 
 				start := time.Now()
-				err := client.Insert(ctx, entities)
+				err := client.Mutate(ctx, entities)
 				duration := time.Since(start)
 
 				// Check for context cancellation (not a real error)
@@ -511,7 +510,7 @@ func runLongRunningBenchmark(t *testing.T, config BenchmarkConfig) {
 
 					if len(entities) > 0 {
 						start := time.Now()
-						err := client.Update(ctx, entities)
+						err := client.Mutate(ctx, entities)
 						duration := time.Since(start)
 
 						if err != nil {
@@ -545,7 +544,7 @@ func runLongRunningBenchmark(t *testing.T, config BenchmarkConfig) {
 					}
 
 					start := time.Now()
-					err := client.Delete(ctx, uids)
+					err := client.DeleteNode(ctx, uids...)
 					duration := time.Since(start)
 
 					if err == nil {
@@ -626,7 +625,7 @@ func runLongRunningBenchmark(t *testing.T, config BenchmarkConfig) {
 }
 
 // saveStatsToFile saves benchmark statistics to a JSON file
-func saveStatsToFile(t *testing.T, stats map[string]interface{}) {
+func saveStatsToFile(t testing.TB, stats map[string]interface{}) {
 	filename := fmt.Sprintf("benchmark_results_%s.json", time.Now().Format("20060102_150405"))
 	data, err := json.MarshalIndent(stats, "", "  ")
 	if err != nil {
@@ -646,6 +645,5 @@ func BenchmarkLongRunningLoad(b *testing.B) {
 	config.Duration = 1 * time.Minute // Shorter for benchmark mode
 	config.ReportInterval = 15 * time.Second
 
-	// Convert to test for reusing the logic
-	runLongRunningBenchmark(&testing.T{}, config)
+	runLongRunningBenchmark(b, config)
 }

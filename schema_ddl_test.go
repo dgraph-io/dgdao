@@ -7,7 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/dgraph-io/dgo/v250/protos/api"
@@ -18,29 +17,10 @@ import (
 // Client.AlterSchema declares a raw predicate, and a gRPC Alter with DropAttr
 // routes through embedded_client.go's DropAttr arm into engine.dropPredicate.
 func TestDropPredicateEmbedded(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DropPredicateWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DropPredicateWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 

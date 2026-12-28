@@ -11,26 +11,17 @@ import (
 	"github.com/dolan-in/dgman/v2"
 )
 
-// ClientCore is the record data-ops surface shared by the connection-scoped
-// Client and the transaction-scoped *ClientTxn: exactly the operations that
-// read or write records. Both satisfy it, so code generic over ClientCore —
-// the typed and generated per-type clients — runs unchanged whether it is
-// bound to a connection or scoped to a transaction.
-//
-// ClientCore deliberately excludes connection lifecycle (Close, WithRetry,
-// schema and drop operations) and transaction entry (NewTxn, InTxn): a
-// transaction-scoped value must not close the shared pool, retry by opening
-// fresh transactions, or start a transaction within a transaction. Holding a
-// ClientCore proves at the type level that none of those can occur.
+// ClientCore exposes record operations without connection lifecycle or transaction entry.
 type ClientCore interface {
-	// Insert adds a new record or slice of records to the database.
-	// The record must be a pointer to a struct with appropriate dgraph tags.
-	Insert(context.Context, any) error
+	// Mutate sets supplied fields on each record, assigning a UID when absent.
+	// Pass a struct pointer, a slice of struct pointers, or a pointer to that slice.
+	Mutate(context.Context, any) error
 
-	// Upsert inserts a record if it doesn't exist or updates it if it does.
-	// This operation requires a field with a unique directive in the dgraph
-	// tag. If no predicates are specified, the first predicate with the
-	// `upsert` tag will be used.
+	// Mutation starts explicit predicate changes without defaults or record hooks.
+	Mutation(context.Context) *Mutation
+
+	// Upsert matches records without UIDs on the first field tagged unique or upsert.
+	// If you name eligible predicates, it uses the last of those fields in declaration order.
 	Upsert(context.Context, any, ...string) error
 
 	// GetOrInsert atomically gets the record matching the upsert predicates,
@@ -54,10 +45,6 @@ type ClientCore interface {
 	// tagged dgraph:"upsert" is used. (cf. sync.Map.LoadAndDelete)
 	GetAndDelete(ctx context.Context, obj any, key any, predicates ...string) (loaded bool, err error)
 
-	// Update modifies an existing record in the database.
-	// The record must be a pointer to a struct and must have a UID field set.
-	Update(context.Context, any) error
-
 	// Get retrieves a single record by its UID and populates the provided
 	// object. The object parameter must be a pointer to a struct.
 	Get(context.Context, any, string) error
@@ -73,13 +60,6 @@ type ClientCore interface {
 	// query.
 	QueryRaw(context.Context, string, map[string]string) ([]byte, error)
 
-	// Delete removes records with the specified UIDs from the database.
-	Delete(context.Context, []string) error
+	// DeleteNode removes records with the specified UIDs from the database.
+	DeleteNode(context.Context, ...string) error
 }
-
-// Compile-time conformance: both the connection client and the
-// transaction-scoped client satisfy ClientCore.
-var (
-	_ ClientCore = client{}
-	_ ClientCore = (*ClientTxn)(nil)
-)

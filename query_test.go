@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
@@ -19,29 +18,10 @@ import (
 
 func TestClientSimpleGet(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "GetWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "GetWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -51,8 +31,8 @@ func TestClientSimpleGet(t *testing.T) {
 				CreatedAt:   time.Now(),
 			}
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 
 			err = client.Query(ctx, TestEntity{}).Node(&entity)
 			require.NoError(t, err, "Get should succeed")
@@ -79,21 +59,7 @@ type QueryTestRecord struct {
 
 func TestClientQuery(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "QueryWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "QueryWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	locations := [][]float64{
 		{-122.4194, 37.7749}, // San Francisco, USA
@@ -109,11 +75,6 @@ func TestClientQuery(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -131,8 +92,8 @@ func TestClientQuery(t *testing.T) {
 				}
 			}
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, entities)
+			require.NoError(t, err, "Mutate should succeed")
 
 			// Run query sub-tests
 			t.Run("QueryAll", func(t *testing.T) {
@@ -261,31 +222,10 @@ type TestItem struct {
 }
 
 func TestVectorSimilaritySearch(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "VectorSimilaritySearchWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		/*
-			{
-				name: "VectorSimilaritySearchWithDgraphURI",
-				uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-				skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-			},
-		*/
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -309,8 +249,8 @@ func TestVectorSimilaritySearch(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, items)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, items)
+			require.NoError(t, err, "Mutate should succeed")
 
 			var testItem TestItem
 			vectorVar := "[0.51, 0.39, 0.29, 0.19, 0.09]"
@@ -350,29 +290,9 @@ type Class struct {
 }
 
 func TestReverseEdgeQuery(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ReverseEdgeQueryWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ReverseEdgeQueryWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
-
+	testCases := testURICases(t)
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			ctx := context.Background()
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
@@ -380,7 +300,7 @@ func TestReverseEdgeQuery(t *testing.T) {
 			class := Class{
 				Name: "Math",
 			}
-			err := client.Insert(ctx, &class)
+			err := client.Mutate(ctx, &class)
 			require.NoError(t, err)
 			require.Equal(t, "Math", class.Name)
 
@@ -388,7 +308,7 @@ func TestReverseEdgeQuery(t *testing.T) {
 				Name:        "Bob",
 				Takes_Class: []*Class{&class},
 			}
-			err = client.Insert(ctx, &student)
+			err = client.Mutate(ctx, &student)
 			require.NoError(t, err)
 			require.NotEmpty(t, student.UID)
 
@@ -396,7 +316,7 @@ func TestReverseEdgeQuery(t *testing.T) {
 				Name:        "Alice",
 				Takes_Class: []*Class{&class},
 			}
-			err = client.Insert(ctx, &student)
+			err = client.Mutate(ctx, &student)
 			require.NoError(t, err)
 			require.NotEmpty(t, student.UID)
 

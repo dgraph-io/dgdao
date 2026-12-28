@@ -8,50 +8,30 @@ package dgdao_test
 import (
 	"context"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestClientUpdate(t *testing.T) {
+func TestMutateExistingUID(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpdateWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpdateWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			entity := TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Update method",
+				Description: "This is a test entity for the Mutate method",
 				CreatedAt:   time.Now(),
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
@@ -60,8 +40,8 @@ func TestClientUpdate(t *testing.T) {
 			require.Equal(t, entity.UID, uid, "UID should match")
 
 			entity.Description = "Four score and seven years ago"
-			err = client.Update(ctx, &entity)
-			require.NoError(t, err, "Update should succeed")
+			err = client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 
 			err = client.Get(ctx, &entity, uid)
 			require.NoError(t, err, "Get should succeed")
@@ -70,43 +50,24 @@ func TestClientUpdate(t *testing.T) {
 			entity = TestEntity{
 				Name: "Test Entity 2",
 			}
-			err = client.Insert(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			err = client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 			require.NotEqual(t, entity.UID, uid, "UID should be different")
 
 			entity.Name = "Test Entity"
-			err = client.Update(ctx, &entity)
-			require.Error(t, err, "Update should fail because Name is unique")
+			err = client.Mutate(ctx, &entity)
+			require.Error(t, err, "Mutate should fail because Name is unique")
 		})
 	}
 }
 
-func TestClientUpdateWithSlices(t *testing.T) {
+func TestMutateExistingUIDWithSlices(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpdateWithSlicesWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpdateWithSlicesWithDgraph",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -121,7 +82,7 @@ func TestClientUpdateWithSlices(t *testing.T) {
 				{Name: "Batch Entity 3", Description: "Initial description 3"},
 			}
 
-			err = client.Insert(ctx, entitiesToInsert)
+			err = client.Mutate(ctx, entitiesToInsert)
 			require.NoError(t, err, "Batch insert should succeed")
 			for i, entity := range entitiesToInsert {
 				require.NotEmpty(t, entity.UID, "Entity %d should have a UID", i)
@@ -131,7 +92,7 @@ func TestClientUpdateWithSlices(t *testing.T) {
 				entitiesToInsert[i].Description = fmt.Sprintf("Updated description %d", i+1)
 			}
 
-			err = client.Update(ctx, entitiesToInsert)
+			err = client.Mutate(ctx, entitiesToInsert)
 			require.NoError(t, err, "Batch update should succeed")
 
 			for i, entity := range entitiesToInsert {
@@ -148,21 +109,21 @@ func TestClientUpdateWithSlices(t *testing.T) {
 				{UID: entitiesToInsert[1].UID, Name: "Duplicate Name"}, // Same name as first entity
 			}
 
-			err = client.Update(ctx, &duplicateEntities)
-			require.Error(t, err, "Update should fail due to duplicate names in the slice")
+			err = client.Mutate(ctx, &duplicateEntities)
+			require.Error(t, err, "Mutate should fail due to duplicate names in the slice")
 
 			// 3. Test database-level unique constraint violation
 			uniqueName := "Unique Entity Name"
 			newEntity := TestEntity{Name: uniqueName}
-			err = client.Insert(ctx, &newEntity)
-			require.NoError(t, err, "Insert should succeed for new entity")
+			err = client.Mutate(ctx, &newEntity)
+			require.NoError(t, err, "Mutate should succeed for new entity")
 
 			conflictEntity := TestEntity{
 				UID:  entitiesToInsert[0].UID,
 				Name: uniqueName, // This will conflict with newEntity
 			}
-			err = client.Update(ctx, &conflictEntity)
-			require.Error(t, err, "Update should fail due to unique constraint violation")
+			err = client.Mutate(ctx, &conflictEntity)
+			require.Error(t, err, "Mutate should fail due to unique constraint violation")
 
 			// 4. Test mixed batch with some valid and some invalid updates
 			mixedEntities := []*TestEntity{
@@ -170,8 +131,8 @@ func TestClientUpdateWithSlices(t *testing.T) {
 				{UID: entitiesToInsert[1].UID, Name: uniqueName},                          // Invalid - name conflict
 			}
 
-			err = client.Update(ctx, mixedEntities)
-			require.Error(t, err, "Update should fail due to unique constraint violation in batch")
+			err = client.Mutate(ctx, mixedEntities)
+			require.Error(t, err, "Mutate should fail due to unique constraint violation in batch")
 		})
 	}
 }
@@ -198,31 +159,12 @@ type AllTypes struct {
 	DType []string `json:"dgraph.type,omitempty"`
 }
 
-func TestClientUpdateAllTypes(t *testing.T) {
+func TestMutateExistingUIDAllTypes(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpdateWithAllTypes",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpdateWithAllTypesWithDgraph",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -247,8 +189,8 @@ func TestClientUpdateAllTypes(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
@@ -271,8 +213,8 @@ func TestClientUpdateAllTypes(t *testing.T) {
 			entity.Node.Name = "Updated Node"
 			entity.Nodes[0].Name = "Updated Node In Array, 1"
 			entity.Nodes[1].Name = "Updated Node In Array, 2"
-			err = client.Update(ctx, &entity)
-			require.NoError(t, err, "Update should succeed")
+			err = client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 
 			entity = AllTypes{}
 			err = client.Get(ctx, &entity, uid)
@@ -303,31 +245,12 @@ type ParentWithUniqueEmbedded struct {
 	DType []string `json:"dgraph.type,omitempty"`
 }
 
-func TestClientUpdateWithUniqueEmbedded(t *testing.T) {
+func TestMutateExistingUIDWithUniqueEmbedded(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpdateWithUniqueEmbeddedWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpdateWithUniqueEmbeddedWithDgraph",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -341,8 +264,8 @@ func TestClientUpdateWithUniqueEmbedded(t *testing.T) {
 					Name:  "Test Node",
 				},
 			}
-			err := client.Insert(ctx, &parent1)
-			require.NoError(t, err, "Insert should succeed for parent1")
+			err := client.Mutate(ctx, &parent1)
+			require.NoError(t, err, "Mutate should succeed for parent1")
 			require.NotEmpty(t, parent1.UID, "Parent1 UID should be assigned")
 			require.NotEmpty(t, parent1.Node.UID, "Node UID should be assigned")
 
@@ -353,14 +276,14 @@ func TestClientUpdateWithUniqueEmbedded(t *testing.T) {
 					Name:  "Test Node 2",
 				},
 			}
-			err = client.Insert(ctx, &parent2)
-			require.NoError(t, err, "Insert should succeed for parent2")
+			err = client.Mutate(ctx, &parent2)
+			require.NoError(t, err, "Mutate should succeed for parent2")
 			require.NotEmpty(t, parent2.UID, "Parent2 UID should be assigned")
 
 			// Try to update parent2's node to use the same email as parent1's node
 			parent2.Node.Email = "test@example.com"
-			err = client.Update(ctx, &parent2)
-			require.Error(t, err, "Update should fail due to unique constraint violation in embedded node")
+			err = client.Mutate(ctx, &parent2)
+			require.Error(t, err, "Mutate should fail due to unique constraint violation in embedded node")
 
 			// 2. Test unique constraint violation in embedded node array
 			parent3 := ParentWithUniqueEmbedded{
@@ -370,23 +293,23 @@ func TestClientUpdateWithUniqueEmbedded(t *testing.T) {
 					{Email: "node2@example.com", Name: "Node 2"},
 				},
 			}
-			err = client.Insert(ctx, &parent3)
-			require.NoError(t, err, "Insert should succeed for parent3")
+			err = client.Mutate(ctx, &parent3)
+			require.NoError(t, err, "Mutate should succeed for parent3")
 			require.NotEmpty(t, parent3.Nodes[0].UID, "Nodes[0] UID should be assigned")
 			require.NotEmpty(t, parent3.Nodes[1].UID, "Nodes[1] UID should be assigned")
 			t.Logf("After insert: Nodes[0].UID=%s, Nodes[1].UID=%s", parent3.Nodes[0].UID, parent3.Nodes[1].UID)
 
 			// Try to update parent3's nodes to have duplicate emails
 			parent3.Nodes[1].Email = "node1@example.com"
-			err = client.Update(ctx, &parent3)
-			require.Error(t, err, "Update should fail due to duplicate emails in embedded node array")
+			err = client.Mutate(ctx, &parent3)
+			require.Error(t, err, "Mutate should fail due to duplicate emails in embedded node array")
 
 			// 3. Test valid update of embedded nodes
 			updatedNodeUID := parent3.Nodes[1].UID // Save UID before update
 			parent3.Nodes[1].Email = "node3@example.com"
 			parent3.Nodes[1].Name = "Updated Node 2"
-			err = client.Update(ctx, &parent3)
-			require.NoError(t, err, "Update should succeed with valid embedded node changes")
+			err = client.Mutate(ctx, &parent3)
+			require.NoError(t, err, "Mutate should succeed with valid embedded node changes")
 
 			// Verify the update - find node by UID since Dgraph doesn't guarantee array order
 			updated := ParentWithUniqueEmbedded{UID: parent3.UID}

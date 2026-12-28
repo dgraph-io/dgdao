@@ -7,7 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -16,48 +15,29 @@ import (
 
 func TestDropData(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DropDataWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DropDataWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			entity := TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Insert method",
+				Description: "This is a test entity for the Mutate method",
 				CreatedAt:   time.Now(),
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
 			err = client.Get(ctx, &entity, uid)
 			require.NoError(t, err, "Get should succeed")
 			require.Equal(t, entity.Name, "Test Entity", "Name should match")
-			require.Equal(t, entity.Description, "This is a test entity for the Insert method", "Description should match")
+			require.Equal(t, entity.Description, "This is a test entity for the Mutate method", "Description should match")
 
 			err = client.DropData(ctx)
 			require.NoError(t, err, "DropData should succeed")
@@ -74,48 +54,29 @@ func TestDropData(t *testing.T) {
 
 func TestDropAll(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DropAllWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DropAllWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			entity := TestEntity{
 				Name:        "Test Entity",
-				Description: "This is a test entity for the Insert method",
+				Description: "This is a test entity for the Mutate method",
 				CreatedAt:   time.Now(),
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, &entity)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, &entity)
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entity.UID, "UID should be assigned")
 
 			uid := entity.UID
 			err = client.Get(ctx, &entity, uid)
 			require.NoError(t, err, "Get should succeed")
 			require.Equal(t, entity.Name, "Test Entity", "Name should match")
-			require.Equal(t, entity.Description, "This is a test entity for the Insert method", "Description should match")
+			require.Equal(t, entity.Description, "This is a test entity for the Mutate method", "Description should match")
 
 			err = client.DropAll(ctx)
 			require.NoError(t, err, "DropAll should succeed")
@@ -152,29 +113,10 @@ type Struct3 struct {
 }
 
 func TestCreateSchema(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "CreateSchemaWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "CreateSchemaWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 

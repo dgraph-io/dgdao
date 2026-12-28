@@ -60,12 +60,12 @@ func main() {
     }
 
     ctx := context.Background()
-    err = client.Insert(ctx, &entity)
+    err = client.Mutate(ctx, &entity)
 
     if err != nil {
         panic(err)
     }
-    fmt.Println("Insert successful, entity UID:", entity.UID)
+    fmt.Println("Created entity with UID", entity.UID)
 
     // Query the entity
     var result TestEntity
@@ -264,7 +264,7 @@ type SelfValidator interface {
 }
 ```
 
-When a value passed to `Insert`, `Upsert`, or `Update` implements `SelfValidator`, the client calls
+When a value passed to `Mutate` or `Upsert` implements `SelfValidator`, the client calls
 `ValidateWith` on it. The configured `StructValidator` is handed in, so an implementation can run
 the ordinary tag-based checks first and then layer custom logic on top:
 
@@ -302,7 +302,7 @@ type Defaulter interface {
 }
 ```
 
-dgdao calls `ApplyDefaults` in `Insert`, `Upsert`, `Update`, and `GetOrInsert` — before validation,
+dgdao calls `ApplyDefaults` in `Mutate`, `Upsert`, and `GetOrInsert` — before validation,
 so a defaulted field can satisfy a `validate:"required"` rule. Implementations should set a field
 only when it is still the zero value, so a caller-provided value is never overwritten. See
 [DEFAULTER.md](./DEFAULTER.md) for the full contract, including monotonic fields such as `UpdatedAt`
@@ -438,7 +438,7 @@ course := &Course{
         {Grade: "B"},
     },
 }
-client.Insert(ctx, course)
+client.Mutate(ctx, course)
 // Creates: Enrollment1.in_course = [Course.UID], Enrollment2.in_course = [Course.UID]
 ```
 
@@ -464,7 +464,7 @@ user := User{
 }
 
 // Insert it into the database
-err := client.Insert(ctx, &user)
+err := client.Mutate(ctx, &user)
 if err != nil {
     log.Fatalf("Failed to create user: %v", err)
 }
@@ -475,7 +475,15 @@ fmt.Println("Created user with UID:", user.UID)
 
 ### Upserting Data
 
-dgdao provides a simple API for upserting data into the database.
+`Upsert` accepts the same inputs as `Mutate`. With a UID, it writes to that node.
+A unique key owned by another node causes a conflict. Without a UID, `Upsert` reuses
+the UID of a matching node or creates a node if none matches.
+
+`Upsert` matches on one field per type. A field qualifies if its `dgraph` tag includes
+`unique` or `upsert`. By default, `Upsert` uses the first eligible field in the struct.
+Pass a predicate name to select another eligible field. If you name several, `Upsert`
+uses the one declared last in the struct, regardless of argument order.
+Multiple predicates never form a composite key.
 
 ```go
 ctx := context.Background()
@@ -501,7 +509,7 @@ type, field, and conflicting value, so callers can branch on the conflict rather
 string:
 
 ```go
-if err := client.Insert(ctx, &user); err != nil {
+if err := client.Mutate(ctx, &user); err != nil {
     var uerr *dg.UniqueError
     if errors.As(err, &uerr) {
         log.Printf("duplicate %s: %s = %v", uerr.NodeType, uerr.Field, uerr.Value)
@@ -511,7 +519,10 @@ if err := client.Insert(ctx, &user); err != nil {
 
 ### Updating Data
 
-To update an existing node, first retrieve it, modify it, then save it back.
+`Mutate` assigns a UID when the record has none. With a UID, it writes the predicates
+in the encoded record without checking whether the node exists. Fields omitted from the
+encoding, for example by `omitempty`, retain their stored values. An encoded zero value
+overwrites the stored value.
 
 ```go
 ctx := context.Background()
@@ -528,7 +539,7 @@ user.Name = "Jane Doe"
 user.Role = "Manager"
 
 // Save the changes
-err = client.Update(ctx, &user)
+err = client.Mutate(ctx, &user)
 if err != nil {
     log.Fatalf("Failed to update user: %v", err)
 }
@@ -542,7 +553,7 @@ To delete one or more nodes from the database:
 ctx := context.Background()
 
 // Delete by UID
-err := client.Delete(ctx, []string{"0x1234", "0x5678"})
+err := client.DeleteNode(ctx, "0x1234", "0x5678")
 if err != nil {
     log.Fatalf("Failed to delete node: %v", err)
 }
@@ -576,7 +587,7 @@ var pagedUsers []User
 err = client.Query(ctx, User{}).
     Filter(`has(name)`).
     Offset(10).
-    Limit(5).
+    First(5).
     Nodes(&pagedUsers)
 if err != nil {
     log.Fatalf("Failed to query paged users: %v", err)
@@ -728,99 +739,65 @@ if loaded {
 Both operations are also available on the typed `Client[T]`, returning the record directly rather
 than hydrating a passed pointer.
 
-## Deferred-Commit Transactions (`NewTxn` and `InTxn`)
+## Atomic field changes
 
-`Insert`, `Upsert`, and `Update` each commit as soon as they're called, so none of them can group
-several mutations into one atomic write. `NewTxn` opens a read-write transaction, and
-`client.InTxn(tx)` returns a `*ClientTxn` — the curated record data-ops surface (reads, writes,
-`GetOrInsert`, `GetAndDelete`) scoped to that transaction. Reads join its read-set, writes stage,
-and nothing lands until you call `Commit`.
-
-Two handles cooperate:
-
-- `tx` (the `Txn`) carries the transaction's lifecycle (`Commit`, `Discard`) and its graph-primitive
-  deletes (`DeleteEdge`, `DeleteNode`, `DeletePredicate`).
-- `client.InTxn(tx)` is the validated CRUD surface scoped to `tx` — the untyped read path (`Query`,
-  `QueryRaw`, `Get`) as well as the writes. Every staged write runs the same defaulting, validation,
-  and unique-constraint error translation (to `*UniqueError`) as its single-shot counterpart, so
-  grouping mutations costs no safety.
+`Mutation` bypasses record defaults and validation hooks. Each `ApplyTo` sends one mutation
+for all supplied UIDs. Reuse the builder with new UIDs while its context remains active.
 
 ```go
-ctx := context.Background()
-
-tx := client.NewTxn(ctx)
-defer tx.Discard() // no-op after a successful Commit; guarantees cleanup on every other path
-
-sc := client.InTxn(tx) // validated writes and reads scoped to tx
-
-// Remove the asset's edge to its old owner (graph primitive: on tx).
-if err := tx.DeleteEdge(asset.UID, "owner", oldOwner.UID); err != nil {
-    log.Fatalf("failed to stage edge delete: %v", err)
-}
-
-// Remove a stale token node outright.
-if err := tx.DeleteNode(staleToken.UID); err != nil {
-    log.Fatalf("failed to stage node delete: %v", err)
-}
-
-// Stage the new owner. "Jane Doe" has the `upsert` tag, same as the single-shot example above.
-if err := sc.Upsert(ctx, &User{Name: "Jane Doe", Role: "Owner"}); err != nil {
-    log.Fatalf("failed to stage upsert: %v", err)
-}
-
-// Nothing above touched the database until this call.
-if err := tx.Commit(); err != nil {
-    log.Fatalf("failed to commit transaction: %v", err)
+change := client.Mutation(ctx).Set("role", "Manager").Delete("nickname")
+if err := change.ApplyTo(firstUID, secondUID); err != nil {
+    return err
 }
 ```
 
-Nothing reaches the database until `Commit` succeeds; `Discard` abandons every staged mutation
-instead. Call `Commit` or `Discard` exactly once. Deferring `Discard` immediately after `NewTxn`, as
-in the example, is the safe default: it is a no-op once `Commit` has succeeded, but still returns
-the pooled connection to the pool on any error or panic path.
+`Delete("pets", petUID)` removes the edge to that pet. `Delete("pets")` removes
+all outgoing `pets` edges. Both preserve the pet nodes.
 
-A `ClientTxn` carries no connection lifecycle and no transaction entry: `Close`, `WithRetry`, schema
-and drop operations, `NewTxn`, and `InTxn` do not exist on it, so a transaction-scoped value cannot
-close the shared pool or open a transaction within a transaction. Both the full `Client` and
-`*ClientTxn` satisfy the narrow `ClientCore` interface — write code against `ClientCore` when it
-should run unchanged inside or outside a transaction.
+`Set("nickname", "")` stores an empty string. `Delete("nickname")` clears the value.
 
-### Typed transactions and guarded reads
+## Transactions
 
-`typed.Client[T].InTxn(tx)` scopes a typed client to the same transaction, so typed queries and
-writes run on `tx` too. This is what makes a guarded read-then-delete correct: a typed `WhereEdge`
-query resolves its edge-match pre-pass and its data block against one transactional read-set, so a
-concurrent edge change aborts the transaction rather than slipping between the read and the delete.
+On a server, `Commit` persists all staged writes and `Discard` abandons them. An assigned UID
+can precede a failed commit. Embedded Dgraph commits each successful mutation independently.
+Apply the schema before starting a transaction. Transactional writes omit shadow vectors.
 
 ```go
 tx := client.NewTxn(ctx)
 defer tx.Discard()
 
-owners := typed.NewClient[Owner](client).InTxn(tx)
-
-// Read: find owners whose pet is named "Fido" (the WhereEdge pre-pass runs in tx).
-matched, err := owners.Query(ctx).WhereEdge("pets", `eq(name, $1)`, "Fido").Nodes()
-if err != nil {
-    log.Fatalf("guarded read failed: %v", err)
+if err := tx.DeleteEdge(asset.UID, "owner", oldOwner.UID); err != nil {
+    return err
 }
-
-// Delete each matched owner and commit atomically.
-for _, o := range matched {
-    if err := owners.Delete(ctx, o.UID); err != nil {
-        log.Fatalf("failed to stage delete: %v", err)
-    }
+if err := tx.Upsert(&User{Name: "Jane Doe", Role: "Owner"}, "name"); err != nil {
+    return err
 }
-if err := tx.Commit(); err != nil {
-    log.Fatalf("commit failed: %v", err) // a conflicting concurrent write aborts here
-}
+return tx.Commit()
 ```
 
-> **Backend note.** Reads within a transaction observe writes staged earlier in the same transaction
-> (read-your-writes), and transactions abort on conflict, only against a real Dgraph cluster. The
-> embedded `file://` engine commits each mutation immediately, so it neither serves read-your-writes
-> across an interactive transaction nor aborts on conflict. Reads-only transactions and
-> read-then-write-then-commit sequences behave identically on both backends; use a `dgraph://`
-> cluster where read-your-writes or conflict-abort semantics matter.
+`tx.DeleteEdge(uid, "owner")` clears the predicate on one node. Only a server supports
+`tx.DeleteQuery(query, params)`. Check its error before calling `result.Scan()` to read
+the pre-delete values, then check the scan error before committing.
+
+`client.InTxn(tx)` and `typed.NewClient[User](client).InTxn(tx)` borrow the same transaction.
+They use its context for defaults, validation, reads and writes. The owner commits or discards.
+
+```go
+tx := client.NewTxn(ctx)
+defer tx.Discard()
+
+users := typed.NewClient[User](client).InTxn(tx)
+matched, err := users.Query().WhereEdge("pets", `eq(name, $1)`, "Fido").FetchNodes()
+if err != nil {
+    return err
+}
+for _, user := range matched {
+    if err := users.DeleteNode(user.UID); err != nil {
+        return err
+    }
+}
+return tx.Commit()
+```
 
 ## Retrying Aborted Transactions
 
@@ -838,10 +815,10 @@ at least once.
 ctx := context.Background()
 
 err := client.WithRetry(ctx, dgdao.DefaultRetryPolicy, func() error {
-    return client.Insert(ctx, &user)
+    return client.Mutate(ctx, &user)
 })
 if err != nil {
-    log.Fatalf("Insert failed after retries: %v", err)
+    log.Fatalf("Mutate failed after retries: %v", err)
 }
 ```
 
@@ -882,35 +859,40 @@ import "github.com/dgraph-io/dgdao/typed"
 // Bind the client to User once.
 users := typed.NewClient[User](client)
 
-// Nodes returns []User directly — no destination slice, no decode step.
 admins, err := users.Query(ctx).
     Filter(`eq(role, $1)`, "Admin").
     OrderAsc("name").
-    Limit(50).
-    Nodes()
-
-// First returns *User, and nil when nothing matched.
-admin, err := users.Query(ctx).
-    Filter(`eq(role, $1)`, "Admin").
-    First()
+    First(50).
+    FetchNodes()
 if err != nil {
-    log.Fatalf("query admin: %v", err)
-}
-if admin == nil {
-    log.Fatal("no admin matched") // First returns nil when nothing matched
+    return err
 }
 
-// Insert, Update, and Upsert take *User; Get and Delete are keyed by a UID string (Get returns *User).
-got, err := users.Get(ctx, admin.UID)
+admin, err := users.Query(ctx).Filter(`eq(role, $1)`, "Admin").FetchNode()
+if errors.Is(err, dgdao.ErrNotFound) {
+    log.Print("no admin matched")
+} else if err != nil {
+    return err
+} else {
+    log.Print(admin.Name)
+}
 ```
 
 ### Query builder
 
-`Query[T]` chains builder methods and ends in a terminal that executes and decodes a typed result:
-`Nodes()` returns `[]T`, `First()` returns `*T`, `NodesAndCount()` returns `[]T` plus the total
-count, and `IterNodes()` returns an iterator of `*T`.
+Builder methods modify the same query in place. Start each independent query with
+`users.Query(ctx)`.
 
-- **Filters** accumulate and AND together. Each fragment is parenthesized, so a fragment containing
+- `Filter`, `OrderAsc`, `OrderDesc`, and `WhereEdge` accumulate clauses.
+- For `First`, `Offset`, `After`, `Cascade`, `Name`, `RootFunc`, and `Vars`, each call
+  replaces the arguments from the previous call to that method.
+
+`First(n)` limits results. `FetchNode()` returns the first match as `*T`.
+`Node(&dst)` replaces a record and `Node()` checks for a match. All three and
+`Get(ctx, uid)` return `dgdao.ErrNotFound` on a miss. `FetchNodes()` returns `[]T`
+and `Nodes(&rows)` replaces a slice. Both yield an empty slice on a miss.
+
+- **Filters** combine with `AND`. Each fragment is parenthesized, so a fragment containing
   `OR` keeps its precedence when combined.
 - **`OrGroup`** ORs several sub-scopes into one parenthesized group:
 
@@ -921,15 +903,17 @@ count, and `IterNodes()` returns an iterator of `*T`.
       OrGroup(
           typed.NewDetachedQuery[User]().Filter(`eq(name, "Alice")`),
           typed.NewDetachedQuery[User]().Filter(`eq(name, "Bob")`),
-      ).Nodes()
+      ).FetchNodes()
   ```
 
 - **`WhereEdge`** constrains `T` by a scalar on a neighbour reached over an edge, which a root
   filter cannot express. It renders a server-side `var` block, so the matched UIDs never leave the
   server and memory stays bounded no matter how many roots match. When you also set a root, the edge
   match intersects it rather than replacing it.
-- **`IterNodes`** streams arbitrarily large result sets one page at a time over a single read-only
-  snapshot.
+- **`IterNodes`** reads one page at a time starting at `Offset`. When `n` is positive,
+  `First(n)` limits the entire iteration to `n` rows. Pages share a snapshot except when
+  `WhereEdge` runs outside a transaction supplied to `InTxn`. Paging changes the builder's
+  offset and limit, so start a new query after iteration.
 - **`MultiQuery`** batches several same-type blocks into one round-trip:
 
   ```go
@@ -949,8 +933,8 @@ The full `Query[T]` builder surface, grouped by concern:
 | Root narrowing      | `UID(uid)` roots at one node; `RootFunc(expr)` replaces the default `type(<T>)` root; `Vars(funcDef, vars)` parameterizes the query                   |
 | Filtering           | `Filter(frag, params...)`, `OrGroup(subs...)`, `WhereEdge(pred, filter, params...)`, `WhereAnyOfText` / `WhereAllOfText(pred, term)` (full-text)      |
 | Result shaping      | `Cascade(preds...)` drops nodes missing predicates; `All(depth)` overrides the client's edge-traversal depth per query                                |
-| Ordering and paging | `OrderAsc` / `OrderDesc(clause)`, `Limit(n)`, `Offset(n)`, `After(uid)` (cursor pagination)                                                           |
-| Terminals           | `Nodes()` returns `[]T`; `First()` returns `*T` (nil when nothing matched); `NodesAndCount()` adds the total count; `IterNodes()` streams `*T` pages  |
+| Ordering and paging | `OrderAsc` / `OrderDesc(clause)`, `First(n)`, `Offset(n)`, `After(uid)` (cursor pagination)                                                           |
+| Terminals           | `Node()`, `Node(&dst)`, `Nodes(&rows)`, `FetchNode()`, `FetchNodes()`, `NodesAndCount()`, `IterNodes()` |
 | Batching            | `MultiQuery[T]`: `Add(name, q)`, `Execute(ctx)` (one round-trip, results keyed by block name), `BlockNames()`                                         |
 | Var blocks          | `Name(blockName)` renames the block; `As(varName)`, `Var()`, and `GroupBy(pred)` transition to a `RawQuery` for query-variable and aggregation blocks |
 | Escape hatches      | `String()` renders the DQL without executing; `Raw()` exposes the underlying `*dgman.Query`; `Client[T].QueryRaw(ctx, q, vars)` runs raw DQL          |
@@ -1028,12 +1012,12 @@ product := &Product{
     Name:        "Trail Runner X",
     Description: "Lightweight trail running shoe with aggressive grip for mountain terrain",
 }
-err := client.Insert(ctx, product)
+err := client.Mutate(ctx, product)
 // product.UID is now set; description__vec has been written automatically.
 
 // Update: the shadow vector is re-embedded along with the text change.
 product.Description = "Waterproof trail shoe with rock plate for muddy mountain terrain"
-err = client.Update(ctx, product)
+err = client.Mutate(ctx, product)
 ```
 
 ### Querying by similarity
@@ -1110,7 +1094,7 @@ user := User{
 }
 
 // The schema will be automatically created or updated as needed
-err = client.Insert(ctx, &user)
+err = client.Mutate(ctx, &user)
 ```
 
 With AutoSchema enabled, dgdao will:
@@ -1122,10 +1106,9 @@ With AutoSchema enabled, dgdao will:
 
 This is particularly useful during development when your schema is evolving frequently.
 
-Special note regarding changing/deleting fields: removing a field from a struct WILL NOT remove the
-field and any associated data from the database. See the `TestDeletePredicate` in `delete_test.go`
-for an example of how to delete a predicate(field) from all nodes that have it. Similarly, changing
-the type of a field will not convert existing data to the new type.
+Removing a struct field leaves the predicate and its data in Dgraph. Changing its type
+leaves existing values unchanged. See [TestDeleteEdgeAcrossNodes](./delete_test.go)
+for an example of clearing a predicate on several nodes.
 
 ### Schema Operations
 
@@ -1271,8 +1254,8 @@ The runtime side of the generator lives in dgdao itself. Generated entity types 
 `Entity[R]` base: `AsEntity(r)` adopts a record struct into the base, `Record()` returns it, and the
 base contributes JSON marshaling and validation. At the client boundary, `AsRecord` unwraps any
 value whose `Record()` method returns a type implementing the `Record` interface (the generated
-`RecordTypeName()` marker), so entities — single values or slices — pass straight to `Insert`,
-`Upsert`, `Update`, `Get`, and the query methods. Plain structs never match the probe and flow
+`RecordTypeName()` marker), so entities — single values or slices — pass straight to `Mutate`,
+`Upsert`, `Get`, and the query methods. Plain structs never match the probe and flow
 through untouched.
 
 ### dgdao-migrate
@@ -1315,6 +1298,20 @@ tests in subfolders may not work as expected.
 Temporary folders created during tests may not be cleaned up properly on Windows. Users should
 periodically clean up these folders. The temporary folders are created in the Windows temp
 directory, `C:\Users\<username>\AppData\Local\Temp\dgdao_test*`.
+
+## Getting started with development
+
+Install GNU Make with `xcode-select --install` on macOS, `sudo apt-get install make` on Debian or
+Ubuntu, or `sudo dnf install make` on Fedora.
+
+Run `make deps` to check Go, Docker and Compose and download Go modules. To install missing tools,
+run `make setup`. Linux package installation requires sudo.
+
+- `make check` builds and vets all packages and runs embedded race tests without Docker.
+- `make test-integration BENCHMARK_DURATION=30s` runs the full suite. Use a local Docker daemon
+  with a Unix socket. Compose starts an isolated Zero and Alpha. Engine tests still use
+  embedded Dgraph.
+- `make clean` deletes all `*_gen.go` files in the source tree.
 
 ## Contributing
 

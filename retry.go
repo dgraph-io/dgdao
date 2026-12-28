@@ -84,7 +84,7 @@ func (p RetryPolicy) delay(attempt int) time.Duration {
 // Usage:
 //
 //	err := client.WithRetry(ctx, dgdao.DefaultRetryPolicy, func() error {
-//	    return client.Insert(ctx, &entity)
+//	    return client.Mutate(ctx, &entity)
 //	})
 func (c client) WithRetry(ctx context.Context, policy RetryPolicy, fn func() error) error {
 	// A negative MaxRetries would make the loop run zero times and never call

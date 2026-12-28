@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,7 +34,7 @@ func (w *studioWrapper) Record() *studioRecord { return w.inner }
 // dgraph fields of its own) would not persist Name and the inner UID would stay
 // empty — so this test fails on that regression.
 func TestClientUnwrapsWrapperThroughRealMutation(t *testing.T) {
-	client, err := dg.NewClient("file://"+GetTempDir(t), dg.WithAutoSchema(true))
+	client, err := dg.NewClient(dgtest.URI(t), dg.WithAutoSchema(true))
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -41,9 +42,9 @@ func TestClientUnwrapsWrapperThroughRealMutation(t *testing.T) {
 	inner := &studioRecord{Name: "Acme"}
 	wrapper := &studioWrapper{inner: inner}
 
-	require.NoError(t, client.Insert(ctx, wrapper))
+	require.NoError(t, client.Mutate(ctx, wrapper))
 	require.NotEmpty(t, inner.UID,
-		"Insert did not route the wrapper to its inner record")
+		"Mutate did not route the wrapper to its inner record")
 
 	var got studioRecord
 	require.NoError(t, client.Get(ctx, &got, inner.UID))
@@ -51,12 +52,12 @@ func TestClientUnwrapsWrapperThroughRealMutation(t *testing.T) {
 }
 
 // TestClientUnwrapsWrapperSliceThroughRealMutation covers the batch path:
-// Insert accepts "an object or slice of objects", so a []*wrapper must have
+// Mutate accepts "an object or slice of objects", so a []*wrapper must have
 // each element unwrapped. Before AsRecord mapped over slices, dgman
 // reflected over the wrappers and failed with "cannot set uid/", persisting
 // nothing; now each inner record is inserted and receives a UID.
 func TestClientUnwrapsWrapperSliceThroughRealMutation(t *testing.T) {
-	client, err := dg.NewClient("file://"+GetTempDir(t), dg.WithAutoSchema(true))
+	client, err := dg.NewClient(dgtest.URI(t), dg.WithAutoSchema(true))
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -65,11 +66,11 @@ func TestClientUnwrapsWrapperSliceThroughRealMutation(t *testing.T) {
 	globex := &studioRecord{Name: "Globex"}
 	batch := []*studioWrapper{{inner: acme}, {inner: globex}}
 
-	require.NoError(t, client.Insert(ctx, batch))
+	require.NoError(t, client.Mutate(ctx, batch))
 	require.NotEmpty(t, acme.UID,
-		"Insert did not route the first wrapper to its inner record")
+		"Mutate did not route the first wrapper to its inner record")
 	require.NotEmpty(t, globex.UID,
-		"Insert did not route the second wrapper to its inner record")
+		"Mutate did not route the second wrapper to its inner record")
 	require.NotEqual(t, acme.UID, globex.UID,
 		"batch elements should receive distinct UIDs")
 

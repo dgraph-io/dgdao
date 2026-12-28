@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,11 +26,11 @@ type lockLikeNode struct {
 // TestMutateValidation_ResolvesDTypeName guards the AutoSchema-disabled mutation
 // path: it must resolve the type name from the DType tag (the same way schema
 // generation and getNodeType do), not from the raw Go struct name. Before the
-// fix, Insert rejected the row with "schema validation failed: database schema
+// fix, Mutate rejected the row with "schema validation failed: database schema
 // does not contain type lockLikeNode" even though the schema held the (correctly
 // named) "type DTypeMismatchType".
 func TestMutateValidation_ResolvesDTypeName(t *testing.T) {
-	client, err := dg.NewClient("file://" + GetTempDir(t)) // autoSchema disabled by default
+	client, err := dg.NewClient(dgtest.URI(t)) // autoSchema disabled by default
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -38,6 +39,6 @@ func TestMutateValidation_ResolvesDTypeName(t *testing.T) {
 	require.NoError(t, client.UpdateSchema(ctx, &lockLikeNode{}))
 
 	// Insert must pass validation now that the type name resolves via DType.
-	err = client.Insert(ctx, &lockLikeNode{DType: []string{"DTypeMismatchType"}, Name: "x"})
+	err = client.Mutate(ctx, &lockLikeNode{DType: []string{"DTypeMismatchType"}, Name: "x"})
 	require.NoError(t, err)
 }

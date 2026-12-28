@@ -38,14 +38,14 @@
 //	people := typed.NewClient[Person](client)
 //	person, err := people.Query(ctx).
 //		Filter("eq(name, $1)", "Alice").
-//		First()
-//	// person is *Person; nil when nothing matched.
+//		FetchNode()
+//	// A miss returns nil and dgdao.ErrNotFound.
 //
 // # The query builder
 //
-// Query[T] is a fluent builder. Builder methods (Filter, OrderAsc, Limit,
+// Query[T] is a fluent builder. Builder methods (Filter, OrderAsc, First,
 // WhereEdge, and the rest) return *Query[T] for chaining; terminals (Nodes,
-// First, NodesAndCount, IterNodes) execute and decode typed results. The
+// Node, FetchNode, FetchNodes, NodesAndCount, IterNodes) execute and decode typed results. The
 // builder delegates the actual querying, parameter binding, and injection-safe
 // $N substitution to dgman — it adds the type binding and the fragment
 // composition dgman does not provide:

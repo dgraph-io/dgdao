@@ -146,7 +146,7 @@ func createThread(client dg.Client, logger logr.Logger, name, workspaceID, creat
 	}
 
 	ctx := context.Background()
-	err := client.Insert(ctx, &thread)
+	err := client.Mutate(ctx, &thread)
 	if err != nil {
 		logger.Error(err, "Failed to create Thread")
 		return err
@@ -181,7 +181,7 @@ func updateThread(client dg.Client, logger logr.Logger, uid, name, workspaceID, 
 	}
 
 	// Save the updated Thread
-	err = client.Update(ctx, &thread)
+	err = client.Mutate(ctx, &thread)
 	if err != nil {
 		logger.Error(err, "Failed to update Thread", "UID", uid)
 		return err
@@ -215,7 +215,7 @@ func deleteThread(client dg.Client, logger logr.Logger, uid string) error {
 	}
 
 	// Now delete it
-	err = client.Delete(ctx, []string{uid})
+	err = client.DeleteNode(ctx, uid)
 	if err != nil {
 		logger.Error(err, "Failed to delete Thread", "UID", uid)
 		return err

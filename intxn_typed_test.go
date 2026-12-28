@@ -14,12 +14,6 @@ import (
 	"github.com/dgraph-io/dgdao/typed"
 )
 
-// The typed InTxn tests live in the root package rather than in package typed
-// because CI runs the unit suite as `go test -short -race -v .` against the root
-// package only, with a dgraph:// matrix (DGDAO_TEST_ADDR) that activates the
-// remote cases. Placing them here runs the typed txn-scoped client — including
-// the WhereEdge-in-txn read-set guarantee — under both backends in CI.
-
 // typedItem is a simple typed-client subject with an upsert key.
 type typedItem struct {
 	UID   string   `json:"uid,omitempty"`
@@ -47,31 +41,27 @@ type edgePet struct {
 
 // TestInTxn_Typed_WritesStageAndCommit stages typed writes through the
 // txn-scoped typed client, commits, and verifies each landed via a fresh typed
-// client. It proves typed Add/Upsert route through the transaction.
+// client. It proves typed Mutate/Upsert route through the transaction.
 func TestInTxn_Typed_WritesStageAndCommit(t *testing.T) {
-	for _, tc := range txnURICases(t) {
+	for _, tc := range testURICases(t) {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 			ctx := context.Background()
 
 			items := typed.NewClient[typedItem](client)
 			// Establish schema (Txn does not run autoSchema).
-			require.NoError(t, items.Insert(ctx, &typedItem{Name: "schema-seed", Qty: 0}))
+			require.NoError(t, items.Mutate(ctx, &typedItem{Name: "schema-seed", Qty: 0}))
 
 			txn := client.NewTxn(ctx)
 			defer txn.Discard()
 			scoped := items.InTxn(txn)
 
 			added := &typedItem{Name: "added", Qty: 1}
-			require.NoError(t, scoped.Insert(ctx, added))
-			require.NotEmpty(t, added.UID, "typed Add in-txn should populate the UID")
+			require.NoError(t, scoped.Mutate(added))
+			require.NotEmpty(t, added.UID, "typed Mutate in-txn should populate the UID")
 
-			require.NoError(t, scoped.Upsert(ctx, &typedItem{Name: "upserted", Qty: 7}, "name"))
+			require.NoError(t, scoped.Upsert(&typedItem{Name: "upserted", Qty: 7}, "name"))
 
 			require.NoError(t, txn.Commit())
 
@@ -80,7 +70,7 @@ func TestInTxn_Typed_WritesStageAndCommit(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 1, got.Qty)
 
-			ups, err := items.Query(ctx).Filter(`eq(name, "upserted")`).Nodes()
+			ups, err := items.Query(ctx).Filter(`eq(name, "upserted")`).FetchNodes()
 			require.NoError(t, err)
 			require.Len(t, ups, 1)
 			require.Equal(t, 7, ups[0].Qty)
@@ -88,31 +78,35 @@ func TestInTxn_Typed_WritesStageAndCommit(t *testing.T) {
 	}
 }
 
-// TestInTxn_Typed_QueryReadsThroughTxn drives a typed query through the
-// txn-scoped client against committed data, proving the typed read path runs on
-// the transaction. Reads only, so it holds on both backends.
 func TestInTxn_Typed_QueryReadsThroughTxn(t *testing.T) {
-	for _, tc := range txnURICases(t) {
+	for _, tc := range testURICases(t) {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 			ctx := context.Background()
 
 			items := typed.NewClient[typedItem](client)
-			require.NoError(t, items.Insert(ctx, &typedItem{Name: "findme", Qty: 42}))
+			require.NoError(t, items.Mutate(ctx, &typedItem{Name: "findme", Qty: 42}))
 
 			txn := client.NewTxn(ctx)
 			defer txn.Discard()
 			scoped := items.InTxn(txn)
 
-			got, err := scoped.Query(ctx).Filter(`eq(name, "findme")`).Nodes()
+			got, err := scoped.Query().Filter(`eq(name, "findme")`).FetchNodes()
 			require.NoError(t, err)
 			require.Len(t, got, 1)
 			require.Equal(t, 42, got[0].Qty)
+
+			got[0].Qty = 43
+			require.NoError(t, scoped.Mutate(&got[0]))
+			item, err := scoped.Get(got[0].UID)
+			require.NoError(t, err)
+			require.Equal(t, 43, item.Qty)
+
+			require.NoError(t, scoped.Upsert(&typedItem{Name: "findme", Qty: 44}, "name"))
+			item, err = scoped.Get(got[0].UID)
+			require.NoError(t, err)
+			require.Equal(t, 44, item.Qty)
 		})
 	}
 }
@@ -127,12 +121,8 @@ func TestInTxn_Typed_QueryReadsThroughTxn(t *testing.T) {
 // connection would not see the uncommitted owner and the query would return
 // nothing.
 func TestInTxn_Typed_WhereEdgeRunsInTxn(t *testing.T) {
-	for _, tc := range txnURICases(t) {
+	for _, tc := range testURICases(t) {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 			ctx := context.Background()
@@ -142,20 +132,20 @@ func TestInTxn_Typed_WhereEdgeRunsInTxn(t *testing.T) {
 
 			// Seed two owner/pet pairs; only Alice owns "Fido".
 			fido := &edgePet{Name: "Fido"}
-			require.NoError(t, pets.Insert(ctx, fido))
-			require.NoError(t, owners.Insert(ctx, &edgeOwner{Name: "Alice", Pets: []*edgePet{fido}}))
+			require.NoError(t, pets.Mutate(ctx, fido))
+			require.NoError(t, owners.Mutate(ctx, &edgeOwner{Name: "Alice", Pets: []*edgePet{fido}}))
 			rex := &edgePet{Name: "Rex"}
-			require.NoError(t, pets.Insert(ctx, rex))
-			require.NoError(t, owners.Insert(ctx, &edgeOwner{Name: "Bob", Pets: []*edgePet{rex}}))
+			require.NoError(t, pets.Mutate(ctx, rex))
+			require.NoError(t, owners.Mutate(ctx, &edgeOwner{Name: "Bob", Pets: []*edgePet{rex}}))
 
 			txn := client.NewTxn(ctx)
 			defer txn.Discard()
 			scopedOwners := owners.InTxn(txn)
 
 			// The WhereEdge pre-pass + data block execute as one request on the txn.
-			got, err := scopedOwners.Query(ctx).
+			got, err := scopedOwners.Query().
 				WhereEdge("pets", `eq(name, $1)`, "Fido").
-				Nodes()
+				FetchNodes()
 			require.NoError(t, err)
 			require.Len(t, got, 1, "WhereEdge in-txn should match exactly Alice")
 			require.Equal(t, "Alice", got[0].Name)
@@ -170,12 +160,12 @@ func TestInTxn_Typed_WhereEdgeRunsInTxn(t *testing.T) {
 			// and this query would return nothing.
 			scopedPets := pets.InTxn(txn)
 			ghost := &edgePet{Name: "Ghost"}
-			require.NoError(t, scopedPets.Insert(ctx, ghost))
-			require.NoError(t, scopedOwners.Insert(ctx, &edgeOwner{Name: "Zoe", Pets: []*edgePet{ghost}}))
+			require.NoError(t, scopedPets.Mutate(ghost))
+			require.NoError(t, scopedOwners.Mutate(&edgeOwner{Name: "Zoe", Pets: []*edgePet{ghost}}))
 
-			staged, err := scopedOwners.Query(ctx).
+			staged, err := scopedOwners.Query().
 				WhereEdge("pets", `eq(name, $1)`, "Ghost").
-				Nodes()
+				FetchNodes()
 			require.NoError(t, err)
 			require.Len(t, staged, 1, "WhereEdge pre-pass must see the node staged in the same txn")
 			require.Equal(t, "Zoe", staged[0].Name)
@@ -187,12 +177,8 @@ func TestInTxn_Typed_WhereEdgeRunsInTxn(t *testing.T) {
 // the WhereEdge-in-txn guarantee protects: within one transaction, find owners
 // by an edge constraint, delete a matched owner, and commit atomically.
 func TestInTxn_Typed_GuardedReadDeleteCommit(t *testing.T) {
-	for _, tc := range txnURICases(t) {
+	for _, tc := range testURICases(t) {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 			ctx := context.Background()
@@ -201,25 +187,25 @@ func TestInTxn_Typed_GuardedReadDeleteCommit(t *testing.T) {
 			owners := typed.NewClient[edgeOwner](client)
 
 			fido := &edgePet{Name: "Fido"}
-			require.NoError(t, pets.Insert(ctx, fido))
-			require.NoError(t, owners.Insert(ctx, &edgeOwner{Name: "Alice", Pets: []*edgePet{fido}}))
+			require.NoError(t, pets.Mutate(ctx, fido))
+			require.NoError(t, owners.Mutate(ctx, &edgeOwner{Name: "Alice", Pets: []*edgePet{fido}}))
 
 			txn := client.NewTxn(ctx)
 			defer txn.Discard()
 			scopedOwners := owners.InTxn(txn)
 
 			// Guarded read: find Fido's owners via the WhereEdge pre-pass (in-txn).
-			matched, err := scopedOwners.Query(ctx).
+			matched, err := scopedOwners.Query().
 				WhereEdge("pets", `eq(name, $1)`, "Fido").
-				Nodes()
+				FetchNodes()
 			require.NoError(t, err)
 			require.Len(t, matched, 1)
 
 			// Delete the matched owner in the same txn and commit atomically.
-			require.NoError(t, scopedOwners.Delete(ctx, matched[0].UID))
+			require.NoError(t, scopedOwners.DeleteNode(matched[0].UID))
 			require.NoError(t, txn.Commit())
 
-			remaining, err := owners.Query(ctx).Filter(`eq(name, "Alice")`).Nodes()
+			remaining, err := owners.Query(ctx).Filter(`eq(name, "Alice")`).FetchNodes()
 			require.NoError(t, err)
 			require.Empty(t, remaining, "the guarded owner must be deleted after commit")
 		})

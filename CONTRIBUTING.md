@@ -24,14 +24,8 @@ of the repo in your GitHub workspace.
 
 ### Building and running tests
 
-Wherever possible, we use the built-in language capabilities. For example, unit tests can be run
-with:
-
-```bash
-go test -v -short ./...
-```
-
-Omit the `-short` flag to run longer integration tests.
+See [Getting started with development](README.md#getting-started-with-development) for setup,
+embedded tests and integration tests.
 
 ### Opening a pull request
 

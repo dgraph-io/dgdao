@@ -46,7 +46,7 @@ func AsRecord(obj any) any {
 	if !v.IsValid() {
 		return obj
 	}
-	// Insert and Upsert accept "an object or slice of objects". A slice or
+	// Mutate and Upsert accept "an object or slice of objects". A slice or
 	// array of entities must be unwrapped element-wise: otherwise the entity
 	// wrappers reach dgman, which reflects over them and fails with an opaque
 	// "cannot set uid/" while persisting nothing. Map over the elements.

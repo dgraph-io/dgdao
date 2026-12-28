@@ -40,12 +40,12 @@ func main() {
 	}
 
 	ctx := context.Background()
-	err = client.Insert(ctx, &entity)
+	err = client.Mutate(ctx, &entity)
 
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println("Insert successful, entity UID:", entity.UID)
+	fmt.Println("Created entity with UID", entity.UID)
 
 	// Query the entity
 	var result TestEntity

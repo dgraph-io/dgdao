@@ -26,7 +26,7 @@ func (a *Actor) RecordTypeName() string { return "Actor" }
 // ActorBuilder is a wrapper around Actor — the shape a generated fluent builder
 // or domain wrapper takes. Exposing Record lets the dgdao client route the
 // wrapper to its backing record, so the wrapper can be passed straight to
-// Insert/Update/Get without the caller reaching for the inner value.
+// Mutate/Get without the caller reaching for the inner value.
 type ActorBuilder struct{ actor *Actor }
 
 func (b *ActorBuilder) Record() *Actor { return b.actor }
@@ -42,7 +42,7 @@ func ExampleSchema() {
 	builder := &ActorBuilder{actor: &Actor{Name: "Sigourney Weaver"}}
 
 	// Insert the wrapper; the client unwraps it to the Actor record.
-	if err := client.Insert(ctx, builder); err != nil {
+	if err := client.Mutate(ctx, builder); err != nil {
 		panic(err)
 	}
 	fmt.Println(builder.actor.Name)

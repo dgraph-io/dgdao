@@ -74,8 +74,12 @@ func (c *embeddedDgraphClient) Query(
 		}, nil
 	}
 
-	// Query only
-	return c.engine.query(ctx, c.ns, in.Query, in.Vars)
+	// Read the latest embedded writes but keep dgo's transaction timestamp stable.
+	resp, err := c.engine.query(ctx, c.ns, in.Query, in.Vars)
+	if in.StartTs != 0 && resp.GetTxn() != nil {
+		resp.Txn.StartTs = in.StartTs
+	}
+	return resp, err
 }
 
 func (c *embeddedDgraphClient) Alter(

@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"testing"
 
+	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/dgraph-io/dgo/v250/protos/api"
 	"github.com/stretchr/testify/require"
-
-	dg "github.com/dgraph-io/dgdao"
 )
 
 type cachedNode struct {
@@ -39,17 +39,17 @@ func dropAllRaw(t *testing.T, client dg.Client) {
 // second insert must NOT fail with "schema validation failed" — the check was
 // served from cache rather than re-fetched.
 func TestSchemaCache_SkipsValidationAfterFirstWrite(t *testing.T) {
-	client, err := dg.NewClient("file://" + GetTempDir(t)) // schema cache on by default
+	client, err := dg.NewClient(dgtest.URI(t)) // schema cache on by default
 	require.NoError(t, err)
 	defer client.Close()
 
 	ctx := context.Background()
 	require.NoError(t, client.UpdateSchema(ctx, &cachedNode{}))
-	require.NoError(t, client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "warm"}))
+	require.NoError(t, client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "warm"}))
 
 	dropAllRaw(t, client)
 
-	err = client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "cached"})
+	err = client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "cached"})
 	if err != nil {
 		require.NotContains(t, err.Error(), "schema validation failed",
 			"cached type must skip the schema round-trip")
@@ -60,17 +60,17 @@ func TestSchemaCache_SkipsValidationAfterFirstWrite(t *testing.T) {
 // original per-write behavior: the same out-of-band schema drop makes the
 // very next insert fail validation.
 func TestSchemaCache_Disabled(t *testing.T) {
-	client, err := dg.NewClient("file://"+GetTempDir(t), dg.WithSchemaCache(false))
+	client, err := dg.NewClient(dgtest.URI(t), dg.WithSchemaCache(false))
 	require.NoError(t, err)
 	defer client.Close()
 
 	ctx := context.Background()
 	require.NoError(t, client.UpdateSchema(ctx, &cachedNode{}))
-	require.NoError(t, client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "warm"}))
+	require.NoError(t, client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "warm"}))
 
 	dropAllRaw(t, client)
 
-	err = client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "unchecked"})
+	err = client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "unchecked"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "schema validation failed")
 }
@@ -78,17 +78,17 @@ func TestSchemaCache_Disabled(t *testing.T) {
 // TestSchemaCache_DropAllInvalidates verifies that Client.DropAll flushes the
 // cache: a type that validated before the drop must fail validation after it.
 func TestSchemaCache_DropAllInvalidates(t *testing.T) {
-	client, err := dg.NewClient("file://" + GetTempDir(t))
+	client, err := dg.NewClient(dgtest.URI(t))
 	require.NoError(t, err)
 	defer client.Close()
 
 	ctx := context.Background()
 	require.NoError(t, client.UpdateSchema(ctx, &cachedNode{}))
-	require.NoError(t, client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "warm"}))
+	require.NoError(t, client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "warm"}))
 
 	require.NoError(t, client.DropAll(ctx))
 
-	err = client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "stale"})
+	err = client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: "stale"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "schema validation failed")
 }
@@ -97,12 +97,12 @@ func TestSchemaCache_DropAllInvalidates(t *testing.T) {
 // repeated writes of the same type must keep working (the schema sync runs
 // once and is skipped thereafter).
 func TestSchemaCache_AutoSchema(t *testing.T) {
-	client, err := dg.NewClient("file://"+GetTempDir(t), dg.WithAutoSchema(true))
+	client, err := dg.NewClient(dgtest.URI(t), dg.WithAutoSchema(true))
 	require.NoError(t, err)
 	defer client.Close()
 
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
-		require.NoError(t, client.Insert(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: fmt.Sprintf("row-%d", i)}))
+		require.NoError(t, client.Mutate(ctx, &cachedNode{DType: []string{"CachedNode"}, Name: fmt.Sprintf("row-%d", i)}))
 	}
 }

@@ -9,9 +9,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/go-playground/validator/v10"
-
 	"github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
+	"github.com/go-playground/validator/v10"
 )
 
 // defaultedEntity carries a validate:"required" field that callers leave
@@ -34,7 +34,7 @@ func (e *defaultedEntity) ApplyDefaults(_ context.Context) error {
 
 func newDefaulterClient(t *testing.T) dgdao.Client {
 	t.Helper()
-	conn, err := dgdao.NewClient("file://"+t.TempDir(), dgdao.WithAutoSchema(true), dgdao.WithValidator(validator.New()))
+	conn, err := dgdao.NewClient(dgtest.URI(t), dgdao.WithAutoSchema(true), dgdao.WithValidator(validator.New()))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -42,13 +42,13 @@ func newDefaulterClient(t *testing.T) dgdao.Client {
 	return conn
 }
 
-func TestDefaulterAppliesBeforeValidateOnInsert(t *testing.T) {
+func TestDefaulterAppliesBeforeValidateOnMutateWithoutUID(t *testing.T) {
 	conn := newDefaulterClient(t)
 	ctx := context.Background()
 
 	obj := &defaultedEntity{Key: "insert-1"}
-	if err := conn.Insert(ctx, obj); err != nil {
-		t.Fatalf("Insert: %v", err)
+	if err := conn.Mutate(ctx, obj); err != nil {
+		t.Fatalf("Mutate: %v", err)
 	}
 	if obj.Name != "default-name" {
 		t.Fatalf("want Name defaulted to %q, got %q", "default-name", obj.Name)
@@ -85,31 +85,28 @@ func TestDefaulterAppliesBeforeValidateOnGetOrInsert(t *testing.T) {
 	}
 }
 
-func TestDefaulterAppliesBeforeValidateOnUpdate(t *testing.T) {
+func TestDefaulterAppliesBeforeValidateOnMutateWithUID(t *testing.T) {
 	conn := newDefaulterClient(t)
 	ctx := context.Background()
 
 	obj := &defaultedEntity{Key: "update-1"}
-	if err := conn.Insert(ctx, obj); err != nil {
-		t.Fatalf("Insert: %v", err)
+	if err := conn.Mutate(ctx, obj); err != nil {
+		t.Fatalf("Mutate: %v", err)
 	}
 
 	// Simulate a caller that clears the required field before updating;
 	// ApplyDefaults must re-stamp it before validateStruct runs, just as it
-	// did on the initial Insert.
+	// did on creation.
 	obj.Name = ""
-	if err := conn.Update(ctx, obj); err != nil {
-		t.Fatalf("Update: %v", err)
+	if err := conn.Mutate(ctx, obj); err != nil {
+		t.Fatalf("Mutate: %v", err)
 	}
 	if obj.Name != "default-name" {
 		t.Fatalf("want Name defaulted to %q, got %q", "default-name", obj.Name)
 	}
 }
 
-// TestDefaulterAppliesToEachSliceElementOnInsert verifies that Insert of a
-// slice defaults every element, not just a single struct: applyDefaults must
-// mirror validateStruct's slice-walking so batch writes default each element.
-func TestDefaulterAppliesToEachSliceElementOnInsert(t *testing.T) {
+func TestDefaulterAppliesToEachSliceElementOnMutateWithoutUID(t *testing.T) {
 	conn := newDefaulterClient(t)
 	ctx := context.Background()
 
@@ -117,8 +114,8 @@ func TestDefaulterAppliesToEachSliceElementOnInsert(t *testing.T) {
 		{Key: "slice-insert-1"},
 		{Key: "slice-insert-2"},
 	}
-	if err := conn.Insert(ctx, entities); err != nil {
-		t.Fatalf("Insert: %v", err)
+	if err := conn.Mutate(ctx, entities); err != nil {
+		t.Fatalf("Mutate: %v", err)
 	}
 	for i, e := range entities {
 		if e.Name != "default-name" {
@@ -127,9 +124,6 @@ func TestDefaulterAppliesToEachSliceElementOnInsert(t *testing.T) {
 	}
 }
 
-// plainEntity implements no Defaulter; Insert must remain a no-op for it
-// rather than panicking or erroring when the write-path dispatch finds no
-// Defaulter implementation.
 type plainDefaulterEntity struct {
 	UID   string   `json:"uid,omitempty"`
 	DType []string `json:"dgraph.type,omitempty"`
@@ -141,10 +135,28 @@ func TestDefaulterNoopWhenNotImplemented(t *testing.T) {
 	ctx := context.Background()
 
 	obj := &plainDefaulterEntity{Name: "unchanged"}
-	if err := conn.Insert(ctx, obj); err != nil {
-		t.Fatalf("Insert: %v", err)
+	if err := conn.Mutate(ctx, obj); err != nil {
+		t.Fatalf("Mutate: %v", err)
 	}
 	if obj.Name != "unchanged" {
 		t.Fatalf("want Name unchanged, got %q", obj.Name)
+	}
+}
+
+func TestRecordWritesRejectInvalidInputBeforeHooks(t *testing.T) {
+	db := newDefaulterClient(t)
+	ctx := t.Context()
+	tx := db.NewTxn(ctx)
+	defer tx.Discard()
+	first := &defaultedEntity{Key: "first"}
+	for _, obj := range []any{nil, (*defaultedEntity)(nil), []*defaultedEntity{first, nil}} {
+		for _, err := range []error{db.Mutate(ctx, obj), db.Upsert(ctx, obj), tx.Mutate(obj), tx.Upsert(obj)} {
+			if err == nil {
+				t.Errorf("accepted invalid input of type %T", obj)
+			}
+		}
+	}
+	if first.Name != "" {
+		t.Fatal("applied defaults before checking the whole batch")
 	}
 }

@@ -12,6 +12,9 @@ import (
 	"github.com/dolan-in/dgman/v2"
 )
 
+// ErrNotFound indicates a single-record query with no matches.
+var ErrNotFound = dgman.ErrNodeNotFound
+
 // UniqueError represents an error that occurs when attempting to insert or update
 // a node that would violate a unique constraint.
 type UniqueError = dgman.UniqueError

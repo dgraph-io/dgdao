@@ -8,9 +8,6 @@ package dgdao_test
 import (
 	"context"
 	"fmt"
-	"log"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -20,30 +17,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestClientDelete(t *testing.T) {
+func TestClientDeleteNode(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DeleteWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DeleteWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	createTestEntities := func() []*TestEntity {
 		entities := []*TestEntity{}
 		for i := range 10 {
 			entities = append(entities, &TestEntity{
 				Name:        fmt.Sprintf("Test Entity %d", i),
-				Description: fmt.Sprintf("This is a test entity (%d) for the Update method", i),
+				Description: fmt.Sprintf("This is a test entity (%d) for DeleteNode", i),
 				CreatedAt:   time.Now(),
 			})
 		}
@@ -52,19 +35,14 @@ func TestClientDelete(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			entities := createTestEntities()
 
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, entities)
+			require.NoError(t, err, "Mutate should succeed")
 			require.NotEmpty(t, entities[0].UID, "UID should be assigned")
 
 			// Get the UIDs of the first 5 entities
@@ -73,8 +51,8 @@ func TestClientDelete(t *testing.T) {
 				uids[i] = entity.UID
 			}
 
-			err = client.Delete(ctx, uids)
-			require.NoError(t, err, "Delete should succeed")
+			err = client.DeleteNode(ctx, uids...)
+			require.NoError(t, err, "DeleteNode should succeed")
 
 			var result []TestEntity
 			err = client.Query(ctx, TestEntity{}).Nodes(&result)
@@ -84,30 +62,11 @@ func TestClientDelete(t *testing.T) {
 	}
 }
 
-func TestDeletePredicate(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "DeletePredicateWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "DeletePredicateWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+func TestDeleteEdgeAcrossNodes(t *testing.T) {
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -131,53 +90,18 @@ func TestDeletePredicate(t *testing.T) {
 			}
 
 			ctx := context.Background()
-			err := client.Insert(ctx, entities)
-			require.NoError(t, err, "Insert should succeed")
+			err := client.Mutate(ctx, entities)
+			require.NoError(t, err, "Mutate should succeed")
 			for _, entity := range entities {
 				require.NotEmpty(t, entity.UID, "UID should be assigned")
 			}
 
-			dgClient, cleanup, err := client.DgraphClient()
-			require.NoError(t, err)
-			defer cleanup()
-
-			const pred = "description"
-
-			// Delete the description predicate from all nodes that have it
-			// First query to find all entities with the predicate
-			queryEntities := `{
-				entities(func: has(` + pred + `)) {
-					uid
-				}
-			}`
-
-			_, err = dgClient.NewTxn().Query(ctx, queryEntities)
-			require.NoError(t, err, "Query should succeed")
-
-			// Parse the response to extract UIDs (in a real scenario, you'd parse JSON)
-			// For this test, we'll build delete mutations for all entities with the predicate
-			// Build delete mutation for all entities
-			var deleteMutations []string
+			tx := client.NewTxn(ctx)
+			defer tx.Discard()
 			for _, entity := range entities {
-				deleteMutations = append(deleteMutations, `<`+entity.UID+`> <`+pred+`> * .`)
+				require.NoError(t, tx.DeleteEdge(entity.UID, "description"))
 			}
-
-			// Combine all delete mutations into one
-			deleteMutation := strings.Join(deleteMutations, "\n")
-
-			req := &api.Request{
-				Mutations: []*api.Mutation{
-					{
-						DelNquads: []byte(deleteMutation),
-					},
-				},
-				CommitNow: true,
-			}
-
-			_, err = dgClient.NewTxn().Do(ctx, req)
-			if err != nil {
-				log.Fatalf("delete predicate data failed: %v", err)
-			}
+			require.NoError(t, tx.Commit())
 
 			// Verify all entities still exist but description predicate is gone
 			for i, originalEntity := range entities {
@@ -193,11 +117,8 @@ func TestDeletePredicate(t *testing.T) {
 }
 
 func TestDeleteQuery(t *testing.T) {
-	for _, db := range txnURICases(t) {
+	for _, db := range testURICases(t) {
 		t.Run(db.name, func(t *testing.T) {
-			if db.skip {
-				t.Skip("DGDAO_TEST_ADDR not set")
-			}
 			client, cleanup := CreateTestClient(t, db.uri)
 			defer cleanup()
 			ctx := t.Context()
@@ -215,7 +136,7 @@ func TestDeleteQuery(t *testing.T) {
 					a := &txnDoc{Name: tc.name + " A"}
 					b := &txnDoc{Name: tc.name + " B"}
 					film := &txnDoc{Name: tc.name, Related: []*txnDoc{a, b}}
-					require.NoError(t, client.Insert(ctx, film))
+					require.NoError(t, client.Mutate(ctx, film))
 					target := b.UID
 					if tc.bound {
 						target = "target"
@@ -266,7 +187,7 @@ func TestEmbeddedDeleteConditionRequiresQuery(t *testing.T) {
 	defer cleanup()
 	ctx := t.Context()
 	doc := &txnDoc{Name: "keep"}
-	require.NoError(t, client.Insert(ctx, doc))
+	require.NoError(t, client.Mutate(ctx, doc))
 	raw, release, err := client.DgraphClient()
 	require.NoError(t, err)
 	defer release()
@@ -291,7 +212,7 @@ func TestEmbeddedDeleteQueryAbort(t *testing.T) {
 	defer cleanup()
 	ctx := t.Context()
 	doc := &txnDoc{Name: "keep", Note: "scalar"}
-	require.NoError(t, client.Insert(ctx, doc))
+	require.NoError(t, client.Mutate(ctx, doc))
 	raw, release, err := client.DgraphClient()
 	require.NoError(t, err)
 	defer release()

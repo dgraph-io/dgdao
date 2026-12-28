@@ -7,14 +7,13 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
+	dg "github.com/dgraph-io/dgdao"
+	"github.com/dgraph-io/dgdao/dgtest"
 	"github.com/go-playground/validator/v10"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	dg "github.com/dgraph-io/dgdao"
 )
 
 // ValidatableUser is a test struct with validation tags
@@ -37,29 +36,10 @@ type CustomValidatableEntity struct {
 
 func TestClientWithValidator(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "ValidatorWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "ValidatorWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			// Create a validator instance
 			validate := validator.New()
 
@@ -85,7 +65,7 @@ func TestClientWithValidator(t *testing.T) {
 					Status: "active",
 				}
 
-				err := client.Insert(ctx, &user)
+				err := client.Mutate(ctx, &user)
 				require.NoError(t, err, "Valid entity should insert successfully")
 				require.NotEmpty(t, user.UID, "UID should be assigned")
 			})
@@ -98,7 +78,7 @@ func TestClientWithValidator(t *testing.T) {
 					Status: "unknown",       // Invalid: not oneof allowed values
 				}
 
-				err := client.Insert(ctx, &user)
+				err := client.Mutate(ctx, &user)
 				require.Error(t, err, "Invalid entity should fail validation")
 				assert.Contains(t, err.Error(), "validation", "Error should mention validation")
 				assert.Empty(t, user.UID, "UID should not be assigned for failed validation")
@@ -112,7 +92,7 @@ func TestClientWithValidator(t *testing.T) {
 					Status: "active",
 				}
 
-				err := client.Insert(ctx, &user)
+				err := client.Mutate(ctx, &user)
 				require.Error(t, err, "Partially invalid entity should fail validation")
 				assert.Empty(t, user.UID, "UID should not be assigned for failed validation")
 			})
@@ -123,7 +103,7 @@ func TestClientWithValidator(t *testing.T) {
 					Enabled: true,
 				}
 
-				err := client.Insert(ctx, &entity)
+				err := client.Mutate(ctx, &entity)
 				require.NoError(t, err, "Entity with valid custom code should insert successfully")
 				require.NotEmpty(t, entity.UID, "UID should be assigned")
 			})
@@ -134,12 +114,12 @@ func TestClientWithValidator(t *testing.T) {
 					Enabled: true,
 				}
 
-				err := client.Insert(ctx, &entity)
+				err := client.Mutate(ctx, &entity)
 				require.Error(t, err, "Entity with invalid custom code should fail validation")
 				assert.Empty(t, entity.UID, "UID should not be assigned for failed validation")
 			})
 
-			t.Run("UpdateWithValidation", func(t *testing.T) {
+			t.Run("MutateExistingUIDWithValidation", func(t *testing.T) {
 				user := ValidatableUser{
 					Name:   "Jane Smith",
 					Email:  "jane.smith@example.com",
@@ -148,13 +128,13 @@ func TestClientWithValidator(t *testing.T) {
 				}
 
 				// Insert valid user first
-				err := client.Insert(ctx, &user)
+				err := client.Mutate(ctx, &user)
 				require.NoError(t, err)
 
 				// Try to update with invalid data
 				user.Email = "invalid-email-updated"
-				err = client.Update(ctx, &user)
-				require.Error(t, err, "Update with invalid data should fail validation")
+				err = client.Mutate(ctx, &user)
+				require.Error(t, err, "Mutate with invalid data should fail validation")
 
 				// Verify original data is still intact
 				retrieved := ValidatableUser{UID: user.UID}
@@ -194,7 +174,7 @@ func TestClientWithValidator(t *testing.T) {
 func TestValidatorWithoutAutoSchema(t *testing.T) {
 	// Test validator behavior when AutoSchema is disabled
 	validate := validator.New()
-	client, err := dg.NewClient("file://"+GetTempDir(t), dg.WithValidator(validate))
+	client, err := dg.NewClient(dgtest.URI(t), dg.WithValidator(validate))
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -208,7 +188,7 @@ func TestValidatorWithoutAutoSchema(t *testing.T) {
 	}
 
 	// Should still validate even without AutoSchema
-	err = client.Insert(ctx, &user)
-	require.Error(t, err, "Insert should fail without schema but validation should still run")
+	err = client.Mutate(ctx, &user)
+	require.Error(t, err, "Mutate should fail without schema but validation should still run")
 	assert.Contains(t, err.Error(), "schema", "Error should mention schema issue")
 }

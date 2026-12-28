@@ -23,44 +23,41 @@ func parseNamespaceID(ns string) (uint64, error) {
 	return strconv.ParseUint(ns, 10, 64)
 }
 
-// checkObject validates the passed obj. If it's a slice or a pointer
-// to a slice, it returns the first element of the slice. Ultimately,
-// the object discovered must be pointer.
-func checkObject(obj any) (any, error) {
-	val := reflect.ValueOf(obj)
-
-	validateSlice := func(val reflect.Value) (interface{}, error) {
+// prepareWrite checks the entire batch before running hooks and returns a schema representative.
+func (c client) prepareWrite(ctx context.Context, obj any) (any, error) {
+	schemaObj := obj
+	val := reflect.Indirect(reflect.ValueOf(obj))
+	if val.Kind() == reflect.Slice {
 		if val.Len() == 0 {
 			return nil, errors.New("slice cannot be empty")
 		}
-
-		firstElem := val.Index(0)
-		if firstElem.Kind() != reflect.Ptr {
-			return nil, errors.New("slice elements must be pointers")
+		for i := range val.Len() {
+			elem := val.Index(i)
+			if elem.Kind() != reflect.Pointer || elem.Elem().Kind() != reflect.Struct {
+				return nil, fmt.Errorf("expected a non-nil struct pointer at index %d", i)
+			}
 		}
-
-		return firstElem.Interface(), nil
+		schemaObj = val.Index(0).Interface()
+	} else {
+		if err := checkPointer(obj); err != nil {
+			return nil, err
+		}
+		if val.Kind() != reflect.Struct {
+			return nil, errors.New("object must point to a struct or slice")
+		}
 	}
-
-	if val.Kind() == reflect.Ptr && val.Elem().Kind() == reflect.Slice {
-		return validateSlice(val.Elem())
+	if err := c.applyDefaults(ctx, obj); err != nil {
+		return nil, err
 	}
-
-	if val.Kind() == reflect.Slice {
-		return validateSlice(val)
-	}
-
-	if val.Kind() != reflect.Ptr {
-		return obj, errors.New("object must be a pointer")
-	}
-	return obj, nil
+	return schemaObj, c.validateStruct(ctx, obj)
 }
 
 func (c client) process(ctx context.Context,
 	obj any, operation string,
 	txFunc func(*dgman.TxnContext, any) ([]string, error)) error {
 
-	schemaObj, err := checkObject(obj)
+	obj = AsRecord(obj)
+	schemaObj, err := c.prepareWrite(ctx, obj)
 	if err != nil {
 		return err
 	}

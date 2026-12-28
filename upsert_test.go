@@ -7,8 +7,6 @@ package dgdao_test
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -27,29 +25,10 @@ type UpsertTestEntity struct {
 
 func TestClientUpsert(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "InsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "InsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
@@ -142,38 +121,14 @@ func TestClientUpsert(t *testing.T) {
 
 func TestClientUpsertSlice(t *testing.T) {
 
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "UpsertSliceWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "UpsertSliceWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-			if strings.HasPrefix(tc.uri, "dgraph://") {
-				t.Skipf("Skipping %s: Dgraph URI not supported for upserting slices", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
 			ctx := context.Background()
-			require.NoError(t, client.DropAll(ctx), "Drop all should succeed")
 
 			entities := []*UpsertTestEntity{
 				{
@@ -260,29 +215,10 @@ type OuterUpsertEntity struct {
 }
 
 func TestEmbeddedUpsert(t *testing.T) {
-	testCases := []struct {
-		name string
-		uri  string
-		skip bool
-	}{
-		{
-			name: "EmbeddedUpsertWithFileURI",
-			uri:  "file://" + GetTempDir(t),
-		},
-		{
-			name: "EmbeddedUpsertWithDgraphURI",
-			uri:  "dgraph://" + os.Getenv("DGDAO_TEST_ADDR"),
-			skip: os.Getenv("DGDAO_TEST_ADDR") == "",
-		},
-	}
+	testCases := testURICases(t)
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.skip {
-				t.Skipf("Skipping %s: DGDAO_TEST_ADDR not set", tc.name)
-				return
-			}
-
 			client, cleanup := CreateTestClient(t, tc.uri)
 			defer cleanup()
 
