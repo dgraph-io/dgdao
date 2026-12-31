@@ -225,6 +225,12 @@ func TestReadOnlyRejectsWrites(t *testing.T) {
 		"DropType": func() error {
 			return raw.Alter(ctx, &api.Operation{DropOp: api.Operation_TYPE, DropValue: "readOnlyFilm"})
 		},
+		"Mutation": func() error { return client.Mutation(ctx).Set("title", "New").ApplyTo(uid) },
+		"InTxn": func() error {
+			tx := client.NewTxn(ctx)
+			defer tx.Discard()
+			return client.InTxn(tx).Mutate(&readOnlyFilm{UID: uid, Title: "New"})
+		},
 		"ConditionalUpsert": func() error {
 			_, err := raw.NewTxn().Do(ctx, &api.Request{
 				Query:     `{film as var(func: eq(title, "Saved"))}`,
