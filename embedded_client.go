@@ -87,6 +87,9 @@ func (c *embeddedDgraphClient) Alter(
 	in *api.Operation,
 	opts ...grpc.CallOption,
 ) (*api.Payload, error) {
+	if c.engine.readOnly {
+		return nil, ErrReadOnly
+	}
 	if in.DropAll {
 		if err := c.engine.DropAll(ctx); err != nil {
 			return nil, err
@@ -142,6 +145,9 @@ func (c *embeddedDgraphClient) AllocateIDs(
 	in *api.AllocateIDsRequest,
 	opts ...grpc.CallOption,
 ) (*api.AllocateIDsResponse, error) {
+	if c.engine.readOnly {
+		return nil, ErrReadOnly
+	}
 	// Not used in embedded mode - UIDs are allocated during mutation
 	return &api.AllocateIDsResponse{}, nil
 }
@@ -151,6 +157,9 @@ func (c *embeddedDgraphClient) UpdateExtSnapshotStreamingState(
 	in *api.UpdateExtSnapshotStreamingStateRequest,
 	opts ...grpc.CallOption,
 ) (*api.UpdateExtSnapshotStreamingStateResponse, error) {
+	if c.engine.readOnly {
+		return nil, ErrReadOnly
+	}
 	// Not supported in embedded mode
 	return &api.UpdateExtSnapshotStreamingStateResponse{}, nil
 }
@@ -180,6 +189,9 @@ func (c *embeddedDgraphClient) DropNamespace(
 	in *api.DropNamespaceRequest,
 	opts ...grpc.CallOption,
 ) (*api.DropNamespaceResponse, error) {
+	if c.engine.readOnly {
+		return nil, ErrReadOnly
+	}
 	// Not implemented yet
 	return &api.DropNamespaceResponse{}, nil
 }

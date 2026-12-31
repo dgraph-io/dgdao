@@ -5,11 +5,11 @@
 
 </div>
 
-**dgdao is a high-performance, transactional graph database system.** It's designed to be type-first,
-schema-agnostic, and portable. dgdao provides ORM-like mechanisms that make it simple to build new
-apps, paired with support for advanced use cases through the Dgraph Query Language (DQL). A dynamic
-schema allows for natural relations to be expressed in your data with performance that scales with
-your use case.
+**dgdao is a high-performance, transactional graph database system.** It's designed to be
+type-first, schema-agnostic, and portable. dgdao provides ORM-like mechanisms that make it simple to
+build new apps, paired with support for advanced use cases through the Dgraph Query Language (DQL).
+A dynamic schema allows for natural relations to be expressed in your data with performance that
+scales with your use case.
 
 dgdao is available as a Go package for running in-process, providing low-latency reads, writes, and
 vector searches. We’ve made trade-offs to prioritize speed and simplicity. When runnning in-process,
@@ -178,6 +178,23 @@ with a moderate amount of RAM (8-16 GB), 256 MB to 1 GB is a good starting point
 ```go
 client, err := dg.NewClient("file:///tmp/dgdao", dg.WithCacheSizeMB(512))
 ```
+
+#### WithReadOnly(bool)
+
+Opens an existing embedded (`file://`) database without changing its files, so several processes can
+read it at once. Every write returns `ErrReadOnly`.
+
+```go
+client, err := dg.NewClient("file:///path/to/data", dg.WithReadOnly(true))
+```
+
+`NewClient` returns an error if another process has the database open for writing. It returns
+`ErrUncleanShutdown` if the last writer exited without calling `Close`; open the database for
+writing once to recover it. While a reader is open, another process cannot open the database for
+writing. Embedded Dgraph ends a process that tries, so close every reader first.
+
+`NewClient` rejects this option for `dgraph://` URIs. On Windows it returns an error, because
+Badger, Dgraph's storage engine, does not support read-only databases there.
 
 #### WithMaxRecvMsgSize(int)
 
@@ -1198,8 +1215,9 @@ dgdao has a few limitations to be aware of:
   schema with new fields requires careful consideration to avoid data inconsistencies.
 - **One embedded engine per process**: `file://` clients share a single embedded Dgraph engine, so
   only one data directory can be open at a time — a second `NewClient` with a different `file://`
-  path fails with `ErrSingletonOnly`. `Close` the client (or call `dg.Shutdown()`) to release the
-  engine before opening another directory. Remote `dgraph://` clients have no such restriction.
+  path, or a different `WithReadOnly` setting for the same path, fails with `ErrSingletonOnly`.
+  `Close` the client (or call `dg.Shutdown()`) to release the engine before opening another
+  directory. Remote `dgraph://` clients have no such restriction.
 
 ## CLI Commands and Examples
 

@@ -120,6 +120,7 @@ type Defaulter interface {
 // poolSize: the size of the dgo client connection pool.
 // maxEdgeTraversal: the maximum number of edges to traverse when querying.
 // namespace: the namespace for the client.
+// readOnly: whether to open an embedded database without writing to it.
 // logger: the logger for the client.
 // validator: the validator instance for struct validation.
 // embeddingProvider: optional provider for automatic SimString vector embeddings.
@@ -132,6 +133,7 @@ type clientOptions struct {
 	maxRecvMsgSize    int
 	grpcDialOptions   []grpc.DialOption
 	namespace         string
+	readOnly          bool
 	logger            logr.Logger
 	validator         StructValidator
 	embeddingProvider EmbeddingProvider
@@ -203,6 +205,21 @@ func WithCacheSizeMB(size int) ClientOpt {
 	}
 }
 
+// WithReadOnly opens an existing embedded (file://) database without changing
+// its files, so several processes can read it at once. Every write returns
+// ErrReadOnly. NewClient returns an error if another process has the database
+// open for writing, and ErrUncleanShutdown if its last writer did not close it.
+// While a reader is open, no process can open the database for writing.
+//
+// NewClient rejects this option for dgraph:// URIs, where it could not be
+// enforced. It also returns an error on Windows, where Badger does not support
+// read-only databases.
+func WithReadOnly(enable bool) ClientOpt {
+	return func(o *clientOptions) {
+		o.readOnly = enable
+	}
+}
+
 // WithMaxRecvMsgSize sets the maximum gRPC receive message size in bytes for
 // remote Dgraph connections. When greater than zero, the client is constructed
 // via dgo.NewClient with grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(size))
@@ -269,6 +286,7 @@ func NewValidator() *validator.Validate {
 //   - WithNamespace(string) - Set the database namespace for multi-tenant installations
 //   - WithLogger(logr.Logger) - Configure structured logging with custom verbosity levels
 //   - WithCacheSizeMB(int) - Set the memory cache size in MB (only applicable for embedded databases)
+//   - WithReadOnly(bool) - Open an existing embedded database without writing to it
 //   - WithValidator(*validator.Validate) - Set a validator instance for struct validation before mutations
 //
 // The returned Client provides a consistent interface regardless of whether you're
@@ -316,6 +334,9 @@ func NewClient(uri string, opts ...ClientOpt) (Client, error) {
 
 	switch {
 	case strings.HasPrefix(uri, dgraphURIPrefix):
+		if options.readOnly {
+			return nil, errors.New("WithReadOnly requires a file:// URI")
+		}
 		factory := func() (*dgo.Dgraph, error) {
 			client.logger.V(2).Info("Opening new Dgraph connection", "uri", uri)
 			return dgo.Open(uri)
@@ -357,6 +378,7 @@ func NewClient(uri string, opts ...ClientOpt) (Client, error) {
 			dataDir:     uri,
 			logger:      client.logger,
 			cacheSizeMB: options.cacheSizeMB,
+			readOnly:    options.readOnly,
 		})
 		if err != nil {
 			return nil, err
@@ -502,8 +524,8 @@ func (c client) key() string {
 	if strings.HasPrefix(c.uri, dgraphURIPrefix) {
 		dialKey = dialOptionsKey(c.options.grpcDialOptions)
 	}
-	return fmt.Sprintf("%s:%t:%t:%d:%d:%d:%d:%s:%s:%s:%s", c.uri, c.options.autoSchema,
-		c.options.schemaCache, c.options.poolSize,
+	return fmt.Sprintf("%s:%t:%t:%t:%d:%d:%d:%d:%s:%s:%s:%s", c.uri, c.options.autoSchema,
+		c.options.schemaCache, c.options.readOnly, c.options.poolSize,
 		c.options.maxEdgeTraversal, c.options.cacheSizeMB, c.options.maxRecvMsgSize,
 		c.options.namespace, validatorKey, embeddingKey, dialKey)
 }
