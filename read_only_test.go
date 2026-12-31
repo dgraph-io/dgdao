@@ -291,42 +291,44 @@ func TestReadOnlyRejectsOtherBadgerStore(t *testing.T) {
 
 func TestReadOnlyOpenErrors(t *testing.T) {
 	dir := newReadOnlyDatabase(t)
-	open := func(dir string) error {
-		client, err := dgdao.NewClient("file://"+dir, dgdao.WithReadOnly(true))
-		if err == nil {
-			client.Close()
+	open := func(dir string, opts ...dgdao.ClientOpt) error {
+		client, err := dgdao.NewClient("file://"+dir, opts...)
+		if err != nil {
+			return err
 		}
+		defer client.Close()
+		_, err = client.QueryRaw(context.Background(), readOnlyQuery, nil)
 		return err
 	}
+	readOnly := dgdao.WithReadOnly(true)
 
 	_, err := dgdao.NewClient("dgraph://localhost:9080", dgdao.WithReadOnly(true))
 	require.ErrorContains(t, err, "file://")
 
 	empty := t.TempDir()
-	require.Error(t, open(empty))
+	require.Error(t, open(empty, readOnly))
 	require.Empty(t, fileStates(t, empty))
 
 	writer := startHelper(t, "write", dir)
 	writer.requireRows(t)
-	require.ErrorContains(t, open(dir), "Another process is using this Badger database")
+	require.ErrorContains(t, open(dir, readOnly), "Another process is using this Badger database")
 	writer.stop(t)
 
 	lock := filepath.Join(dir, "p", "LOCK")
 	require.NoError(t, os.WriteFile(lock, nil, 0o600))
-	require.ErrorIs(t, open(dir), dgdao.ErrUncleanShutdown)
+	require.ErrorIs(t, open(dir, readOnly), dgdao.ErrUncleanShutdown)
 	require.NoError(t, os.Remove(lock))
 
 	out, err := helperCommand("crash", dir).CombinedOutput()
 	require.NoError(t, err, string(out))
 	crashed := fileStates(t, dir)
-	require.ErrorIs(t, open(dir), dgdao.ErrUncleanShutdown)
+	require.ErrorIs(t, open(dir, readOnly), dgdao.ErrUncleanShutdown)
 	require.Equal(t, crashed, fileStates(t, dir))
 
 	// Each failed open released the engine, and one writable open recovers the database.
+	// Repeating both checks that a new client never reuses a closed one.
 	for range 2 {
-		writable, err := dgdao.NewClient("file://" + dir)
-		require.NoError(t, err)
-		writable.Close()
 		require.NoError(t, open(dir))
+		require.NoError(t, open(dir, readOnly))
 	}
 }
