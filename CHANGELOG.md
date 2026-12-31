@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- feat: add `WithReadOnly`, which opens an existing embedded database without changing its files, so
+  several processes can read it at once. Writes return `ErrReadOnly`; a database whose last writer
+  crashed returns `ErrUncleanShutdown`
+- fix: release the engine and its database lock when `NewEngine` fails to load an opened database
+
 ## 2026-07-20 - Version 0.9.1
 
 - fix: `InTxn(nil)` now returns a `ClientTxn` whose methods report an error — the same

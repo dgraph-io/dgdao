@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -44,6 +46,8 @@ var (
 	ErrClosedEngine     = errors.New("dgdao engine is closed")
 	ErrNonExistentDB    = errors.New("namespace does not exist")
 	ErrInvalidCacheSize = errors.New("cache size must be zero or positive")
+	ErrReadOnly         = errors.New("database is open read-only")
+	ErrUncleanShutdown  = errors.New("database was not closed cleanly; open it for writing once to recover it")
 )
 
 // Engine is an instance of dgdao.
@@ -52,6 +56,8 @@ type Engine struct {
 	mutex     sync.RWMutex
 	isOpen    atomic.Bool
 	clientKey string
+
+	readOnly bool
 
 	z *zero
 
@@ -98,19 +104,29 @@ func newEngineLocked(conf Config) (*Engine, error) {
 
 	// initialize each package
 	edgraph.Init()
-	worker.State.InitStorage()
+	if conf.readOnly {
+		if err := openReadOnlyStorage(); err != nil {
+			singleton.Store(false)
+			conf.logger.Error(err, "Failed to open database read-only")
+			return nil, err
+		}
+	} else {
+		worker.State.InitStorage()
+	}
 	worker.InitForLite(worker.State.Pstore)
 	schema.Init(worker.State.Pstore)
 	cacheSizeBytes := conf.cacheSizeMB * 1024 * 1024
 	posting.Init(worker.State.Pstore, int64(cacheSizeBytes), false)
 
 	engine := &Engine{
-		logger: conf.logger,
+		logger:   conf.logger,
+		readOnly: conf.readOnly,
 	}
 	engine.isOpen.Store(true)
 	engine.logger.V(1).Info("Initializing engine state")
 	if err := engine.reset(); err != nil {
 		engine.logger.Error(err, "Failed to reset database")
+		engine.closeLocked()
 		return nil, fmt.Errorf("error resetting db: %w", err)
 	}
 
@@ -172,6 +188,33 @@ func newEngineLocked(conf Config) (*Engine, error) {
 	engine.db0 = &Namespace{id: 0, engine: engine}
 
 	return engine, nil
+}
+
+// openReadOnlyStorage opens only the posting store. InitStorage would also open
+// Dgraph's write-ahead log for writing, and exits the process on any error.
+func openReadOnlyStorage() error {
+	dir := worker.Config.PostingDir
+	db, err := badger.OpenManaged(x.WorkerConfig.Badger.
+		WithDir(dir).WithValueDir(dir).
+		WithNamespaceOffset(x.NamespaceOffset).
+		WithLogger(&x.ToGlog{}).
+		WithReadOnly(true))
+	if err != nil {
+		// Badger flattens wrapped errors, so errors.Is cannot match this one.
+		if strings.Contains(err.Error(), badger.ErrTruncateNeeded.Error()) {
+			return fmt.Errorf("error opening %q read-only: %w", dir, ErrUncleanShutdown)
+		}
+		return fmt.Errorf("error opening %q read-only: %w", dir, err)
+	}
+	// A writer removes LOCK before it unlocks, so finding it here means one crashed.
+	if _, err := os.Lstat(filepath.Join(dir, "LOCK")); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			err = ErrUncleanShutdown
+		}
+		return errors.Join(fmt.Errorf("error opening %q read-only: %w", dir, err), db.Close())
+	}
+	worker.State.Pstore = db
+	return nil
 }
 
 // Shutdown closes the active Engine instance and resets the singleton state.
@@ -245,6 +288,9 @@ func (engine *Engine) DropAll(ctx context.Context) error {
 	if !engine.isOpen.Load() {
 		return ErrClosedEngine
 	}
+	if engine.readOnly {
+		return ErrReadOnly
+	}
 
 	p := &pb.Proposal{Mutations: &pb.Mutations{
 		GroupId: 1,
@@ -267,6 +313,9 @@ func (engine *Engine) dropData(ctx context.Context, ns *Namespace) error {
 
 	if !engine.isOpen.Load() {
 		return ErrClosedEngine
+	}
+	if engine.readOnly {
+		return ErrReadOnly
 	}
 
 	p := &pb.Proposal{Mutations: &pb.Mutations{
@@ -374,6 +423,9 @@ func (engine *Engine) upsert(ctx context.Context, ns *Namespace, in *api.Request
 	if !engine.isOpen.Load() {
 		return nil, ErrClosedEngine
 	}
+	if engine.readOnly {
+		return nil, ErrReadOnly
+	}
 	// Register predicates locally so Dgraph never asks a remote Zero for their tablets.
 	for _, mu := range in.Mutations {
 		dm, err := edgraph.ParseMutationObject(ctx, mu)
@@ -404,6 +456,9 @@ func (engine *Engine) upsert(ctx context.Context, ns *Namespace, in *api.Request
 }
 
 func (engine *Engine) mutate(ctx context.Context, ns *Namespace, ms []*api.Mutation) (map[string]uint64, error) {
+	if engine.readOnly {
+		return nil, ErrReadOnly
+	}
 	if len(ms) == 0 {
 		return nil, nil
 	}
@@ -669,7 +724,14 @@ func (engine *Engine) closeLocked() {
 	x.UpdateHealthStatus(false)
 	hooks.Disable()
 	posting.Cleanup()
-	worker.State.Dispose()
+	if engine.readOnly {
+		// Dispose would also stop the log and goroutines that only InitStorage starts.
+		if err := worker.State.Pstore.Close(); err != nil {
+			engine.logger.Error(err, "Failed to close database")
+		}
+	} else {
+		worker.State.Dispose()
+	}
 
 	if runtime.GOOS == "windows" {
 		runtime.GC()
@@ -678,7 +740,7 @@ func (engine *Engine) closeLocked() {
 }
 
 func (ns *Engine) reset() error {
-	z, restart, err := newZero()
+	z, restart, err := newZero(ns.readOnly)
 	if err != nil {
 		return fmt.Errorf("error initializing zero: %w", err)
 	}

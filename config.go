@@ -13,6 +13,7 @@ type Config struct {
 	dataDir            string
 	cacheSizeMB        int
 	limitNormalizeNode int
+	readOnly           bool
 
 	// logger is used for structured logging
 	logger logr.Logger
@@ -42,6 +43,13 @@ func (cc Config) WithLogger(logger logr.Logger) Config {
 // WithCacheSizeMB sets the memory cache size in MB
 func (cc Config) WithCacheSizeMB(size int) Config {
 	cc.cacheSizeMB = size
+	return cc
+}
+
+// WithReadOnly opens an existing database without writing to it. See the
+// WithReadOnly client option for the full behavior.
+func (cc Config) WithReadOnly(enable bool) Config {
+	cc.readOnly = enable
 	return cc
 }
 

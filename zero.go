@@ -6,6 +6,7 @@
 package dgdao
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/dgraph-io/badger/v4"
@@ -43,16 +44,21 @@ type zero struct {
 	maxLeasedTs uint64
 
 	lastNamespace uint64
+
+	readOnly bool
 }
 
-func newZero() (*zero, bool, error) {
+func newZero(readOnly bool) (*zero, bool, error) {
 	zs, err := readZeroState()
 	if err != nil {
 		return nil, false, err
 	}
 	restart := zs != nil
+	if readOnly && !restart {
+		return nil, false, errors.New("no dgdao database found to open read-only")
+	}
 
-	z := &zero{}
+	z := &zero{readOnly: readOnly}
 	if zs == nil {
 		z.minLeasedUID = initialUID
 		z.maxLeasedUID = initialUID
@@ -69,6 +75,9 @@ func newZero() (*zero, bool, error) {
 	posting.Oracle().ProcessDelta(&pb.OracleDelta{MaxAssigned: z.minLeasedTs - 1})
 	worker.SetMaxUID(z.minLeasedUID - 1)
 
+	if readOnly {
+		return z, restart, nil
+	}
 	if err := z.leaseUIDs(); err != nil {
 		return nil, false, err
 	}
@@ -80,6 +89,9 @@ func newZero() (*zero, bool, error) {
 }
 
 func (z *zero) nextTs() (uint64, error) {
+	if z.readOnly {
+		return 0, ErrReadOnly
+	}
 	if z.minLeasedTs >= z.maxLeasedTs {
 		if err := z.leaseTs(); err != nil {
 			return 0, fmt.Errorf("error leasing timestamps: %w", err)
@@ -97,6 +109,9 @@ func (z *zero) readTs() uint64 {
 }
 
 func (z *zero) nextUIDs(num *pb.Num) (*pb.AssignedIds, error) {
+	if z.readOnly {
+		return nil, ErrReadOnly
+	}
 	var resp *pb.AssignedIds
 	if num.Bump {
 		if z.minLeasedUID >= num.Val {
@@ -122,6 +137,9 @@ func (z *zero) nextUIDs(num *pb.Num) (*pb.AssignedIds, error) {
 }
 
 func (z *zero) nextNamespace() (uint64, error) {
+	if z.readOnly {
+		return 0, ErrReadOnly
+	}
 	z.lastNamespace++
 	if err := z.writeZeroState(); err != nil {
 		return 0, fmt.Errorf("error leasing namespace ID: %w", err)
