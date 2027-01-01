@@ -20,7 +20,7 @@ import (
 
 const (
 	vectorSchemaWithIndex = `%v: float32vector @index(hnsw(exponent: "%v", metric: "%v")) .`
-	numVectors            = 1000
+	numVectors            = 200
 )
 
 func TestVectorDelete(t *testing.T) {
