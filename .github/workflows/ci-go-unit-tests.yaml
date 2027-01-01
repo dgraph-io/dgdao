@@ -79,8 +79,8 @@ jobs:
       # health endpoint before running tests.
       - name: Wait for Dgraph
         run: |
-          for i in $(seq 1 30); do
-            if curl -sf localhost:8080/health | grep -q healthy; then
+          for _ in $(seq 1 30); do
+            if grep -q healthy < <(curl -sf localhost:8080/health); then
               exit 0
             fi
             sleep 2
